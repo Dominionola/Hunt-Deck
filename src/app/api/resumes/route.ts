@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getAuthenticatedUser } from "@/services/auth/serverAuth";
 import { getPrimaryResume, getUserResumes, updateResumeParsedData } from "@/services/db/resumeService";
-import { db } from "@/lib/db";
+import { db, runWithDbSession } from "@/lib/db";
 import { resumeParsedDataSchema } from "@/lib/validations/resume";
 import { updateProfileSchema } from "@/lib/validations/auth";
 import { verifySameOrigin } from "@/lib/security/originCheck";
@@ -16,6 +16,7 @@ const updateResumeBodySchema = z
   .strict();
 
 export async function GET() {
+  return runWithDbSession(async () => {
   const user = await getAuthenticatedUser();
   if (!user) {
     return NextResponse.json(
@@ -64,6 +65,7 @@ export async function GET() {
   } catch {
     return NextResponse.json({ error: "Failed to load resume profile." }, { status: 503, headers: { "Cache-Control": "no-store" } });
   }
+  });
 }
 
 export async function PUT(request: Request) {

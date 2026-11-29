@@ -38,16 +38,17 @@ export async function getUserResumes(userId: string) {
 }
 
 export async function setPrimaryResume(userId: string, resumeId: string) {
-  return db.$transaction([
-    db.resume.updateMany({
+  return db.$transaction(async (tx) => {
+    const resetResult = await tx.resume.updateMany({
       where: { userId, isPrimary: true },
       data: { isPrimary: false },
-    }),
-    db.resume.update({
+    });
+    const updated = await tx.resume.update({
       where: { id: resumeId, userId },
       data: { isPrimary: true },
-    }),
-  ]);
+    });
+    return [resetResult, updated] as const;
+  });
 }
 
 export async function updateResumeParsedData(

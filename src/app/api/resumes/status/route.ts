@@ -4,6 +4,7 @@ import { resumeJobIdSchema } from "@/lib/validations/resumeJob";
 import { getOwnedResumeJob, getResumeQueue } from "@/services/queue/resumeQueue";
 import { getCloudflareResumeJobForOwner } from "@/services/queue/cloudflareResumeJobs";
 import { isCloudflareResumeQueueEnabled } from "@/services/queue/cloudflareQueueClient";
+import { getInlineResumeStatus, shouldProcessResumeInline } from "@/services/queue/inlineResumeProcessor";
 import { db } from "@/lib/db";
 import { decodeResumeFailure, decodeResumeDiagnostic, resumeFailureMessage } from "@/lib/resumeFailure";
 
@@ -30,6 +31,12 @@ export async function GET(request: Request) {
         errorCode,
         error: errorCode ? resumeFailureMessage(errorCode) : undefined,
       }, { headers: { "Cache-Control": "no-store" } });
+    }
+
+    if (shouldProcessResumeInline()) {
+      const resume = await getInlineResumeStatus(parsed.data, user.id);
+      if (!resume) return NextResponse.json({ error: "Job not found." }, { status: 404, headers: { "Cache-Control": "no-store" } });
+      return NextResponse.json({ status: "completed", progress: 100, resumeId: resume.resumeId, parsedData: resume.parsedData }, { headers: { "Cache-Control": "no-store" } });
     }
 
     const job = await getOwnedResumeJob(parsed.data, user.id);

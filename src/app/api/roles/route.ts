@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAuthenticatedUser } from "@/services/auth/serverAuth";
 import { roleSearchQuerySchema } from "@/lib/validations/roleCatalog";
-import { getRoleCatalog } from "@/services/matching/roleCatalog";
+import { getRoleTitleCatalog } from "@/services/matching/roleTitleIndex";
 
 export async function GET(request: Request) {
   const headers = { "Cache-Control": "no-store" };
@@ -10,7 +10,7 @@ export async function GET(request: Request) {
   const query = roleSearchQuerySchema.safeParse(Object.fromEntries(new URL(request.url).searchParams));
   if (!query.success) return NextResponse.json({ error: "Invalid role search." }, { status: 400, headers });
   try {
-    const catalog = getRoleCatalog();
-    return NextResponse.json({ success: true, version: catalog.snapshot.version, ...catalog.search(query.data.q, query.data.limit) }, { headers });
+    const catalog = getRoleTitleCatalog();
+    return NextResponse.json({ success: true, version: catalog.version, ...catalog.search(query.data.q, query.data.limit) }, { headers });
   } catch { return NextResponse.json({ error: "Role search is temporarily unavailable." }, { status: 503, headers }); }
 }

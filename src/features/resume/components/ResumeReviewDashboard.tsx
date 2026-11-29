@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { ResumeDropzone } from "./ResumeDropzone";
 import { SkillTagCloud } from "./SkillTagCloud";
-import type { ResumeParsedData } from "@/lib/validations/resume";
+import { resumeParsedDataSchema, type ResumeParsedData } from "@/lib/validations/resume";
 import { pollResumeJob } from "../pollResumeJob";
 import {
   Briefcase,
@@ -74,6 +74,13 @@ export function ResumeReviewDashboard({
 
       if (!res.ok) {
         throw new Error(json.error || "Failed to process resume");
+      }
+
+      if (json.status === "completed" && typeof json.resumeId === "string" && json.parsedData) {
+        setProcessingProgress(100);
+        setResumeData(resumeParsedDataSchema.parse(json.parsedData));
+        setResumeId(json.resumeId);
+        return;
       }
 
       if (typeof json.jobId !== "string") throw new Error("Resume processing could not be started.");

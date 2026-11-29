@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { runWithDbSession } from "@/lib/db";
 import { getJobs } from "@/services/db/jobService";
 import { jobQuerySchema } from "@/lib/validations/job";
 import { getAuthenticatedUser } from "@/services/auth/serverAuth";
@@ -22,12 +23,14 @@ export async function GET(req: Request) {
   }
 
   try {
-    // Authenticate user server-side from session cookies
-    const user = await getAuthenticatedUser();
-    const verifiedUserId = user?.id;
+    return await runWithDbSession(async () => {
+      // Authenticate user server-side from session cookies
+      const user = await getAuthenticatedUser();
+      const verifiedUserId = user?.id;
 
-    const jobs = await getJobs(result.data, verifiedUserId);
-    return NextResponse.json({ success: true, ...jobs }, { headers: { "Cache-Control": "no-store" } });
+      const jobs = await getJobs(result.data, verifiedUserId);
+      return NextResponse.json({ success: true, ...jobs }, { headers: { "Cache-Control": "no-store" } });
+    });
   } catch {
     return NextResponse.json({ error: "Job listings are temporarily unavailable." }, { status: 503 });
   }

@@ -1,13 +1,14 @@
 import { Prisma } from "@prisma/client";
-import { db } from "@/lib/db";
+import { db, runWithDbSession } from "@/lib/db";
 import type { JobQueryInput } from "@/lib/validations/job";
 import { CLOUDFLARE_BGE_M3_MODEL, CLOUDFLARE_BGE_M3_VERSION } from "@/services/ai/cloudflareEmbeddingService";
-import { getRoleCatalog } from "@/services/matching/roleCatalog";
+import { getRoleTitleCatalog } from "@/services/matching/roleTitleIndex";
 import { visibleSourcePredicate } from "./sourceVisibility";
 import { buildRegionSqlClause } from "./regionFilter";
 import { extractTechStack, resolveStackSearchTerms } from "./techStackExtractor";
 
 export async function getPersonalizedJobs(userId: string, query: JobQueryInput) {
+  return runWithDbSession(async () => {
   const model = process.env.CLOUDFLARE_EMBEDDING_MODEL || CLOUDFLARE_BGE_M3_MODEL;
   const version = process.env.CLOUDFLARE_EMBEDDING_VERSION || CLOUDFLARE_BGE_M3_VERSION;
   const resume = await db.resume.findFirst({ where: { userId, isPrimary: true },
@@ -28,7 +29,7 @@ export async function getPersonalizedJobs(userId: string, query: JobQueryInput) 
   const escapeLike = (value: string) => value.replace(/[\\%_]/g, "\\$&");
   if (query.search) clauses.push(Prisma.sql`(j.title ILIKE ${`%${escapeLike(query.search)}%`} OR j.company ILIKE ${`%${escapeLike(query.search)}%`})`);
   if (query.titles?.length) {
-    const selectedExpanded = [...new Set([...query.titles, ...getRoleCatalog().expandTitles(query.titles)])];
+    const selectedExpanded = [...new Set([...query.titles, ...getRoleTitleCatalog().expandTitles(query.titles)])];
     clauses.push(Prisma.sql`(${Prisma.join(selectedExpanded.map((t) => Prisma.sql`j.title ILIKE ${`%${escapeLike(t)}%`}`), " OR ")})`);
   }
   const regionClause = buildRegionSqlClause(query.regionScope);
@@ -38,7 +39,7 @@ export async function getPersonalizedJobs(userId: string, query: JobQueryInput) 
     clauses.push(Prisma.sql`(${Prisma.join(terms.map((term) => Prisma.sql`(j.title ILIKE ${`%${escapeLike(term)}%`} OR j.description ILIKE ${`%${escapeLike(term)}%`})`), " OR ")})`);
   }
   // Preferred titles guide ranking, leaving room for adjacent, semantically relevant roles.
-  const titles = getRoleCatalog().expandTitles(profile?.targetTitles ?? []);
+  const titles = getRoleTitleCatalog().expandTitles(profile?.targetTitles ?? []);
   const targetMatch = titles.length ? Prisma.sql`(${Prisma.join(titles.map((title) => Prisma.sql`j.title ILIKE ${`%${escapeLike(title)}%`}`), " OR ")})` : Prisma.sql`false`;
   const arrangement = query.remoteType ?? profile?.remotePreference;
   if (arrangement && arrangement !== "ANY") clauses.push(Prisma.sql`j."remoteType" = ${arrangement}::"RemotePreference"`);
@@ -69,4 +70,5 @@ export async function getPersonalizedJobs(userId: string, query: JobQueryInput) 
       techStack: extractTechStack(job.title, description),
     })),
     pagination: { page: query.page, limit: query.limit, total, totalPages: Math.ceil(total / query.limit) } };
+  });
 }

@@ -15,6 +15,10 @@ import {
   enforceCloudflareResumeRateLimit,
   isCloudflareResumeQueueEnabled,
 } from "@/services/queue/cloudflareQueueClient";
+import {
+  processInlineResume,
+  shouldProcessResumeInline,
+} from "@/services/queue/inlineResumeProcessor";
 
 function mapCloudflareState(state: string): "waiting" | "active" | "completed" | "failed" {
   if (state === "processing") return "active";
@@ -57,6 +61,31 @@ export async function POST(request: Request) {
         // Outbox row remains durably pending for recovery if queue publish is temporarily unavailable.
       }
       return NextResponse.json({ jobId: id, status: "waiting" }, { status: 202, headers: { "Cache-Control": "no-store" } });
+    }
+
+    if (shouldProcessResumeInline()) {
+      const outcome = await processInlineResume({
+        jobId: id,
+        userId: user.id,
+        fileName: file.name,
+        buffer,
+      });
+      if (!outcome.ok) {
+        return NextResponse.json(
+          { error: outcome.error, errorCode: outcome.errorCode },
+          { status: outcome.status, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+      return NextResponse.json(
+        {
+          jobId: outcome.jobId,
+          status: "completed",
+          progress: 100,
+          resumeId: outcome.resumeId,
+          parsedData: outcome.parsedData,
+        },
+        { status: 200, headers: { "Cache-Control": "no-store" } },
+      );
     }
 
     if (!await enforceResumeRateLimit(user.id)) return NextResponse.json({ error: "Too many uploads. Please try again later." }, { status: 429, headers: { "Cache-Control": "no-store" } });

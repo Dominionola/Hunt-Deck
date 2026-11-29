@@ -5,6 +5,7 @@ import { z } from "zod";
 const version = "v1.2.1";
 const batchSize = 10;
 const target = "src/data/roles/esco-en.json";
+const titlesTarget = "src/data/roles/esco-titles.json";
 const provenance = "src/data/roles/esco-provenance.json";
 const uri = (kind) => z.string().regex(new RegExp(`^http://data.europa.eu/esco/${kind}/[a-f0-9-]{36}$`));
 const link = z.object({ uri: z.string(), title: z.string().min(1) });
@@ -24,6 +25,8 @@ if (process.argv.includes("--check")) {
   if (sha(bytes) !== meta.sha256) throw new Error("Role catalog checksum mismatch.");
   const data = JSON.parse(bytes);
   if (data.occupations.length !== meta.occupationCount || data.skills.length !== meta.skillCount || data.version !== version) throw new Error("Role catalog provenance mismatch.");
+  const titlesData = JSON.parse(await readFile(titlesTarget, "utf8"));
+  if (titlesData.version !== version || titlesData.occupations.length !== data.occupations.length) throw new Error("Role titles index mismatch.");
   console.log(`Catalog verified: ${meta.occupationCount} occupations, ${meta.skillCount} linked skills, ${version}.`);
 } else {
   const rows = new Map(); const skills = new Map(); const pageHashes = []; let total = 0;
@@ -71,8 +74,15 @@ if (process.argv.includes("--check")) {
   const data = { source: "ESCO", version, language: "en", occupations: [...rows.values()].sort((a, b) => a.id.localeCompare(b.id)),
     skills: [...skills.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([id, label]) => ({ id, label })) };
   const bytes = JSON.stringify(data) + "\n";
+  const titlesBytes = JSON.stringify({
+    source: data.source,
+    version: data.version,
+    language: data.language,
+    occupations: data.occupations.map(({ id: occId, title, isco, aliases }) => ({ id: occId, title, isco, aliases })),
+  }) + "\n";
   await mkdir("src/data/roles", { recursive: true });
   await writeFile(target, bytes);
+  await writeFile(titlesTarget, titlesBytes);
   await writeFile(provenance, JSON.stringify({ source: "European Commission ESCO", version, language: "en",
     sourceUrl: "https://ec.europa.eu/esco/api/search", selectedVersion: version, retrievedAt: new Date().toISOString(),
     occupationCount: total, skillCount: skills.size, aliasCount: data.occupations.reduce((sum, item) => sum + item.aliases.length, 0),

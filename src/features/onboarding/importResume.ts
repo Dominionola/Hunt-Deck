@@ -34,11 +34,17 @@ export async function importOnboardingResume(file: File, onProgress: (progress: 
   const body = new FormData();
   body.append("file", file);
   const response = await fetch("/api/resumes/upload", { method: "POST", body });
+  const data = await response.json().catch(() => null) as Record<string, unknown> | null;
   if (!response.ok) {
-    throw new Error(response.status === 401 ? "Please sign in before uploading your resume." : "Unable to upload your resume. Please try again.");
+    if (response.status === 401) throw new Error("Please sign in before uploading your resume.");
+    const serverError = typeof data?.error === "string" && data.error.trim() ? data.error : null;
+    throw new Error(serverError ?? "Unable to upload your resume. Please try again.");
   }
-  const data = await response.json();
-  if (typeof data.jobId !== "string") throw new Error("Resume processing did not start. Please try again.");
+  if (data?.status === "completed" && typeof data.resumeId === "string" && data.parsedData) {
+    onProgress(100);
+    return { resumeId: data.resumeId, parsedData: resumeParsedDataSchema.parse(data.parsedData) };
+  }
+  if (typeof data?.jobId !== "string") throw new Error("Resume processing did not start. Please try again.");
   return pollResumeJob(data.jobId, onProgress);
 }
 

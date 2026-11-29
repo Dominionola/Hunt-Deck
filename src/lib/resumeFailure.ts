@@ -25,6 +25,7 @@ export function classifyResumeFailure(stage: ResumeProcessingStage, error: unkno
   if (stage === "parsing") return "INVALID_PDF";
   if (stage === "embedding") return "EMBEDDING_UNAVAILABLE";
   if (stage === "persistence") return "PERSISTENCE_UNAVAILABLE";
+  if (error instanceof Error && /not configured/i.test(error.message)) return "EXTRACTION_CONFIGURATION";
   if (status === 401 || status === 403 || status === 404) return "EXTRACTION_CONFIGURATION";
   if (status === 429) return "EXTRACTION_RATE_LIMITED";
   return isInvalidExtractionResponse(error) ? "EXTRACTION_INVALID_OUTPUT" : "EXTRACTION_REJECTED";
