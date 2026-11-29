@@ -17,7 +17,7 @@ export async function POST(request: Request) {
   const parsed = roleSuggestionRequestSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: "Invalid reviewed profile." }, { status: 400, headers });
   try {
-    const catalog = getRoleCatalog();
+    const catalog = await getRoleCatalog();
     return NextResponse.json({ success: true, version: catalog.snapshot.version, suggestions: suggestRoles(parsed.data.profile, catalog) }, { headers });
   } catch { return NextResponse.json({ error: "Role suggestions are temporarily unavailable." }, { status: 503, headers }); }
 }

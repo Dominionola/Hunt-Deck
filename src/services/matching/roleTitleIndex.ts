@@ -1,6 +1,5 @@
 import type { RoleSearchItem } from "@/lib/validations/roleCatalog";
 import { normalizeCatalogText } from "./roleText";
-import titlesData from "@/data/roles/esco-titles.json";
 
 export interface SlimRoleOccupation {
   id: string;
@@ -167,6 +166,14 @@ export class RoleTitleCatalog {
 
 let titleCatalog: RoleTitleCatalog | undefined;
 
-export function getRoleTitleCatalog(): RoleTitleCatalog {
-  return (titleCatalog ??= new RoleTitleCatalog(titlesData as RoleTitleSnapshot));
+/**
+ * Lazily imports the compact ESCO title snapshot inside request handlers so
+ * Worker script startup does not parse JSON outside the event loop.
+ */
+export async function getRoleTitleCatalog(): Promise<RoleTitleCatalog> {
+  if (!titleCatalog) {
+    const mod = await import("@/data/roles/esco-titles.json");
+    titleCatalog = new RoleTitleCatalog(mod.default as RoleTitleSnapshot);
+  }
+  return titleCatalog;
 }

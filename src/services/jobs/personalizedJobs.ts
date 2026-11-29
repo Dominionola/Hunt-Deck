@@ -29,7 +29,8 @@ export async function getPersonalizedJobs(userId: string, query: JobQueryInput) 
   const escapeLike = (value: string) => value.replace(/[\\%_]/g, "\\$&");
   if (query.search) clauses.push(Prisma.sql`(j.title ILIKE ${`%${escapeLike(query.search)}%`} OR j.company ILIKE ${`%${escapeLike(query.search)}%`})`);
   if (query.titles?.length) {
-    const selectedExpanded = [...new Set([...query.titles, ...getRoleTitleCatalog().expandTitles(query.titles)])];
+    const titleCatalog = await getRoleTitleCatalog();
+    const selectedExpanded = [...new Set([...query.titles, ...titleCatalog.expandTitles(query.titles)])];
     clauses.push(Prisma.sql`(${Prisma.join(selectedExpanded.map((t) => Prisma.sql`j.title ILIKE ${`%${escapeLike(t)}%`}`), " OR ")})`);
   }
   const regionClause = buildRegionSqlClause(query.regionScope);
@@ -39,7 +40,8 @@ export async function getPersonalizedJobs(userId: string, query: JobQueryInput) 
     clauses.push(Prisma.sql`(${Prisma.join(terms.map((term) => Prisma.sql`(j.title ILIKE ${`%${escapeLike(term)}%`} OR j.description ILIKE ${`%${escapeLike(term)}%`})`), " OR ")})`);
   }
   // Preferred titles guide ranking, leaving room for adjacent, semantically relevant roles.
-  const titles = getRoleTitleCatalog().expandTitles(profile?.targetTitles ?? []);
+  const targetTitles = profile?.targetTitles ?? [];
+  const titles = targetTitles.length ? (await getRoleTitleCatalog()).expandTitles(targetTitles) : [];
   const targetMatch = titles.length ? Prisma.sql`(${Prisma.join(titles.map((title) => Prisma.sql`j.title ILIKE ${`%${escapeLike(title)}%`}`), " OR ")})` : Prisma.sql`false`;
   const arrangement = query.remoteType ?? profile?.remotePreference;
   if (arrangement && arrangement !== "ANY") clauses.push(Prisma.sql`j."remoteType" = ${arrangement}::"RemotePreference"`);

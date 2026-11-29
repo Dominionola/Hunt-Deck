@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { parseRoleChoices, suggestRoles as inferRoles } from "../../src/services/matching/roleSuggestions";
 import { getRoleCatalog } from "../../src/services/matching/roleCatalog";
 import type { RoleProfile } from "../../src/lib/validations/roleCatalog";
-const suggestRoles = (profile?: RoleProfile) => inferRoles(profile, getRoleCatalog());
+const suggestRoles = async (profile?: RoleProfile) => inferRoles(profile, await getRoleCatalog());
 import { resumeParsedDataSchema } from "../../src/lib/validations/resume";
 import { completeOnboardingSchema } from "../../src/lib/validations/onboarding";
 
@@ -13,8 +13,8 @@ const resume = () => resumeParsedDataSchema.parse({
   experience: [{ title: "Research Assistant", company: "Synthetic Institute", startDate: "2023", isCurrent: true, bullets: ["Conducted literature reviews and collected research data."] }],
   education: [{ institution: "Synthetic College", degree: "BSc", fieldOfStudy: "Biology" }],
 });
-it("explains direct experience and adjacent roles using reviewed skills", () => {
-  const result = suggestRoles(resume());
+it("explains direct experience and adjacent roles using reviewed skills", async () => {
+  const result = await suggestRoles(resume());
   assert.equal(result.find((role) => role.title === "Research Assistant")?.kind, "aligned");
   const adjacent = result.find((role) => role.title.toLowerCase() === "data analyst");
   assert.equal(adjacent?.kind, "transferable"); assert.match(adjacent!.reason, /Excel/); assert.match(adjacent!.reason, /SQL/);
@@ -24,40 +24,40 @@ it("explains direct experience and adjacent roles using reviewed skills", () => 
   assert.equal(result.some((role) => /\b(manager|director|head|chief|supervisor|lead)\b/i.test(role.title)), false);
   assert.equal(result.some((role) => /sound editor|motion picture editor/.test(role.title)), false, "Generic editing must not establish media production skills");
 });
-it("does not manufacture suggestions from an empty profile or degree alone", () => {
-  assert.deepEqual(suggestRoles(), []);
-  assert.deepEqual(suggestRoles(resumeParsedDataSchema.parse({ fullName: "Synthetic" })), []);
-  assert.deepEqual(suggestRoles({ skills: [], experience: [], projects: [], education: resume().education }), []);
+it("does not manufacture suggestions from an empty profile or degree alone", async () => {
+  assert.deepEqual(await suggestRoles(), []);
+  assert.deepEqual(await suggestRoles(resumeParsedDataSchema.parse({ fullName: "Synthetic" })), []);
+  assert.deepEqual(await suggestRoles({ skills: [], experience: [], projects: [], education: resume().education }), []);
 });
-it("uses the confirmed skill list and never recovers rejected skills from project prose", () => {
+it("uses the confirmed skill list and never recovers rejected skills from project prose", async () => {
   const reviewed = { ...resume(), skills: [], projects: [{ name: "SQL research", description: "Python and SQL analysis", technologies: ["Python", "SQL"] }] };
-  const result = suggestRoles(reviewed);
+  const result = await suggestRoles(reviewed);
   assert.equal(result.some((role) => role.title.toLowerCase() === "data analyst"), false);
   assert.equal(result.length, 1); assert.equal(result[0].title, "Research Assistant");
 });
-it("uses project evidence without inferring seniority or qualifications", () => {
+it("uses project evidence without inferring seniority or qualifications", async () => {
   const profile = resumeParsedDataSchema.parse({ fullName: "Synthetic", skills: ["React", "CSS", "JavaScript"],
     projects: [{ name: "Web developer", description: "Built a portfolio as a web developer.", technologies: ["React"] }] });
-  assert.ok(suggestRoles(profile).some((role) => role.title === "web developer" && role.kind === "aligned"));
+  assert.ok((await suggestRoles(profile)).some((role) => role.title === "web developer" && role.kind === "aligned"));
 });
-it("matches whole skill phrases instead of short-language substrings", () => {
+it("matches whole skill phrases instead of short-language substrings", async () => {
   const profile = resumeParsedDataSchema.parse({ fullName: "Synthetic", skills: ["Research", "Orange", "Django"] });
-  assert.deepEqual(suggestRoles(profile), []);
+  assert.deepEqual(await suggestRoles(profile), []);
   const developer = resumeParsedDataSchema.parse({ fullName: "Synthetic", skills: ["C++", "SQL"] });
-  assert.ok(suggestRoles(developer).some((role) => role.reason.includes("C++")));
+  assert.ok((await suggestRoles(developer)).some((role) => role.reason.includes("C++")));
 });
-it("deduplicates and bounds suggestions without suggesting generic student roles", () => {
+it("deduplicates and bounds suggestions without suggesting generic student roles", async () => {
   const source = resume();
   source.experience = ["Research Assistant", "research assistant", "Student", ...Array.from({ length: 10 }, (_, i) => `Synthetic Role ${i}`)]
     .map((title) => ({ title, company: "Synthetic", startDate: "2023", isCurrent: false, bullets: [] }));
-  const result = suggestRoles(source);
+  const result = await suggestRoles(source);
   assert.equal(result.filter((role) => role.title.toLowerCase() === "research assistant").length, 1);
   assert.equal(result.some((role) => role.title === "Student"), false);
   assert.ok(result.filter((role) => role.kind === "aligned").length <= 20);
   assert.ok(result.filter((role) => role.kind === "transferable").length <= 20);
 });
-it("saves only accepted roles with canonical spacing and no inferred extras", () => {
-  const selected = suggestRoles(resume()).find((role) => role.title.toLowerCase() === "data analyst")!;
+it("saves only accepted roles with canonical spacing and no inferred extras", async () => {
+  const selected = (await suggestRoles(resume())).find((role) => role.title.toLowerCase() === "data analyst")!;
   const payload = completeOnboardingSchema.parse({
     importData: { resumeFileId: "owned", isScratchMode: false },
     skillsData: { skills: ["Excel", "SQL", "Research"].map((name) => ({ name, category: "Domains", isVerified: true })) },

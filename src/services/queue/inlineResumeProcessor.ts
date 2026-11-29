@@ -10,13 +10,7 @@ import { resumeParsedDataSchema, type ResumeParsedData } from "@/lib/validations
 import { resumeJobIdSchema } from "@/lib/validations/resumeJob";
 import { isCloudflareResumeQueueEnabled } from "./cloudflareQueueClient";
 import { isTransientResumeError } from "./resumeProcessor";
-import { parsePdfBuffer } from "@/services/parsing/resumeParser";
-import { extractResumeEntities } from "@/services/ai/resumeExtractor";
-import {
-  generateCandidateOrJobEmbedding,
-  type TypedEmbedding,
-} from "@/services/ai/cloudflareEmbeddingService";
-import { stageResumeForWorker } from "@/services/storage/r2Service";
+import type { TypedEmbedding } from "@/services/ai/cloudflareEmbeddingService";
 
 const INLINE_RATE_LIMIT_PER_MINUTE = 15;
 
@@ -145,12 +139,14 @@ async function defaultPersistResume(input: {
 const defaultDeps: InlineResumeDeps = {
   checkRateLimit: defaultCheckRateLimit,
   findExistingResume: defaultFindExistingResume,
-  parsePdfBuffer,
-  extractResumeEntities,
+  parsePdfBuffer: async (buffer) => (await import("@/services/parsing/resumeParser")).parsePdfBuffer(buffer),
+  extractResumeEntities: async (text) => (await import("@/services/ai/resumeExtractor")).extractResumeEntities(text),
   hasR2Config: hasPrivateR2Config,
-  stageResumeForWorker,
+  stageResumeForWorker: async (userId, fileName, buffer) =>
+    (await import("@/services/storage/r2Service")).stageResumeForWorker(userId, fileName, buffer),
   hasEmbeddingConfig: hasCloudflareEmbeddingConfig,
-  generateEmbedding: generateCandidateOrJobEmbedding,
+  generateEmbedding: async (text) =>
+    (await import("@/services/ai/cloudflareEmbeddingService")).generateCandidateOrJobEmbedding(text),
   persistResume: defaultPersistResume,
 };
 

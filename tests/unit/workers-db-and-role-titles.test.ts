@@ -85,9 +85,9 @@ describe("Workers Request-Scoped DB Proxy", () => {
 });
 
 describe("Lightweight ESCO Title Index", () => {
-  it("matches full catalog title expansion and role search results identically", () => {
-    const slim = getRoleTitleCatalog();
-    const full = getRoleCatalog();
+  it("matches full catalog title expansion and role search results identically", async () => {
+    const slim = await getRoleTitleCatalog();
+    const full = await getRoleCatalog();
 
     assert.equal(slim.version, full.snapshot.version);
     assert.equal(slim.occupations.length, full.occupations.length);
