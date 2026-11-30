@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { BoardRequestError, plainJobText, readBoundedJson, safeHttpsUrl } from "./publicBoard";
+import {
+  BoardRequestError,
+  DEFAULT_UPSTREAM_HEADERS,
+  plainJobText,
+  readBoundedJson,
+  safeHttpsUrl,
+} from "./publicBoard";
 import type { RawIngestedJob } from "./types";
 import { extractTechStack } from "../techStackExtractor";
 import { resolveDisplayCompanyName } from "@/services/contacts/contactIntelligenceService";
@@ -110,18 +116,18 @@ export async function fetchJobicyJobs(
   let response: Response;
   try {
     response = await fetcher(`${JOBICY_API_ENDPOINT}?${params}`, {
-      headers: { Accept: "application/json" },
+      headers: DEFAULT_UPSTREAM_HEADERS,
       redirect: "error",
       signal: AbortSignal.timeout(15000),
     });
   } catch {
-    throw new BoardRequestError(true);
+    throw new BoardRequestError(true, { stage: "network" });
   }
 
   const raw = await readBoundedJson(response);
   const envelope = jobicyResponseSchema.safeParse(raw);
   if (!envelope.success) {
-    throw new BoardRequestError(false);
+    throw new BoardRequestError(false, { stage: "schema" });
   }
 
   const jobs: JobicyNormalizedJob[] = [];

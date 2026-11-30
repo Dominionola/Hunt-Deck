@@ -4,6 +4,7 @@ import { getAuthenticatedUser } from "@/services/auth/serverAuth";
 import { remoteFeedQuerySchema } from "@/lib/validations/remoteFeeds";
 import { fetchHimalayasJobs } from "@/services/jobs/adapters/himalayasAdapter";
 import { fetchJobicyJobs } from "@/services/jobs/adapters/jobicyAdapter";
+import { BoardRequestError } from "@/services/jobs/adapters/publicBoard";
 import { getOrSetCached } from "@/lib/cache";
 import { redis } from "@/lib/redis";
 
@@ -111,10 +112,23 @@ export async function GET(request: Request) {
       { ...payload, cached },
       { headers }
     );
-  } catch {
+  } catch (error) {
+    const details = error instanceof BoardRequestError ? error.details : undefined;
+    console.error("[remote-feeds] Upstream request failed", {
+      provider: parsed.data.provider,
+      stage: details?.stage ?? "unknown",
+      upstreamStatus: details?.status ?? null,
+      errorName: error instanceof Error ? error.name : typeof error,
+    });
+    const status = details?.status === 429 ? 429 : 502;
     return NextResponse.json(
-      { error: "Remote job feed is temporarily unavailable." },
-      { status: 502, headers }
+      {
+        error:
+          status === 429
+            ? "Upstream remote job feed rate limit reached. Wait a moment and retry."
+            : "Remote job feed is temporarily unavailable.",
+      },
+      { status, headers }
     );
   }
 }

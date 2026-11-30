@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { plainJobText, BoardRequestError } from "./publicBoard";
+import {
+  BoardRequestError,
+  DEFAULT_UPSTREAM_HEADERS,
+  plainJobText,
+  readBoundedJson,
+} from "./publicBoard";
 import type { RawIngestedJob } from "./types";
 import { extractTechStack } from "../techStackExtractor";
 import { resolveDisplayCompanyName } from "@/services/contacts/contactIntelligenceService";
@@ -123,39 +128,6 @@ function buildSourceQueryParam(filter: FreehireSourceFilter): string | null {
   }
 }
 
-async function readBoundedJson(response: Response): Promise<unknown> {
-  if (!response.ok) {
-    throw new BoardRequestError(response.status === 429 || response.status >= 500);
-  }
-  const reader = response.body?.getReader();
-  if (!reader) throw new BoardRequestError(false);
-
-  const decoder = new TextDecoder();
-  let body = "";
-  let bytes = 0;
-  try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      bytes += value.byteLength;
-      if (bytes > 4 * 1024 * 1024) {
-        await reader.cancel();
-        throw new BoardRequestError(false);
-      }
-      body += decoder.decode(value, { stream: true });
-    }
-    body += decoder.decode();
-  } catch (error) {
-    throw error instanceof BoardRequestError ? error : new BoardRequestError(true);
-  }
-
-  try {
-    return JSON.parse(body);
-  } catch {
-    throw new BoardRequestError(false);
-  }
-}
-
 function normalizeFreehireItem(entry: unknown): FreehireNormalizedJob | null {
   const parsed = freehireJobItemSchema.safeParse(entry);
   if (!parsed.success) return null;
@@ -240,7 +212,7 @@ export async function fetchFreehireJobs(
   const sourceParam = options.sourceFilter ? buildSourceQueryParam(options.sourceFilter) : null;
   if (sourceParam) params.set("source", sourceParam);
 
-  const requestHeaders: Record<string, string> = { Accept: "application/json" };
+  const requestHeaders: Record<string, string> = { ...DEFAULT_UPSTREAM_HEADERS };
   if (apiKey) requestHeaders.Authorization = `Bearer ${apiKey}`;
 
   let response: Response;
@@ -251,13 +223,13 @@ export async function fetchFreehireJobs(
       signal: AbortSignal.timeout(15000),
     });
   } catch {
-    throw new BoardRequestError(true);
+    throw new BoardRequestError(true, { stage: "network" });
   }
 
   const raw = await readBoundedJson(response);
   const envelope = freehireSearchResponseSchema.safeParse(raw);
   if (!envelope.success) {
-    throw new BoardRequestError(false);
+    throw new BoardRequestError(false, { stage: "schema" });
   }
 
   const jobs: FreehireNormalizedJob[] = [];
@@ -290,7 +262,7 @@ export async function fetchFreehireJobBySlug(
 ): Promise<FreehireNormalizedJob | null> {
   const apiKey = process.env.FREEHIRE_API_KEY?.trim();
   const endpointPath = apiKey ? `/data/jobs/${encodeURIComponent(publicSlug)}` : `/jobs/${encodeURIComponent(publicSlug)}`;
-  const requestHeaders: Record<string, string> = { Accept: "application/json" };
+  const requestHeaders: Record<string, string> = { ...DEFAULT_UPSTREAM_HEADERS };
   if (apiKey) requestHeaders.Authorization = `Bearer ${apiKey}`;
 
   let response: Response;
@@ -301,13 +273,13 @@ export async function fetchFreehireJobBySlug(
       signal: AbortSignal.timeout(15000),
     });
   } catch {
-    throw new BoardRequestError(true);
+    throw new BoardRequestError(true, { stage: "network" });
   }
 
   if (response.status === 404) return null;
   const raw = await readBoundedJson(response);
   const envelope = freehireSingleResponseSchema.safeParse(raw);
-  if (!envelope.success) throw new BoardRequestError(false);
+  if (!envelope.success) throw new BoardRequestError(false, { stage: "schema" });
   return normalizeFreehireItem(envelope.data.data);
 }
 
@@ -323,15 +295,15 @@ export async function searchFreehireCompanies(
   let response: Response;
   try {
     response = await fetcher(`${FREEHIRE_API_BASE}/companies?${params}`, {
-      headers: { Accept: "application/json" },
+      headers: DEFAULT_UPSTREAM_HEADERS,
       redirect: "error",
       signal: AbortSignal.timeout(15000),
     });
   } catch {
-    throw new BoardRequestError(true);
+    throw new BoardRequestError(true, { stage: "network" });
   }
   const raw = await readBoundedJson(response);
   const parsed = z.object({ data: z.array(freehireCompanySchema).max(50) }).safeParse(raw);
-  if (!parsed.success) throw new BoardRequestError(false);
+  if (!parsed.success) throw new BoardRequestError(false, { stage: "schema" });
   return parsed.data.data;
 }

@@ -195,4 +195,26 @@ describe("Remote Feeds Vertical Slice (Himalayas & Jobicy)", () => {
       assert.equal(saveInsecure.success, false);
     });
   });
+
+  describe("4. Upstream User-Agent & Failure Diagnostics", () => {
+    it("sends explicit HuntDeck User-Agent and captures HTTP status on failure", async () => {
+      let seenUserAgent: string | undefined;
+      await assert.rejects(
+        () =>
+          fetchJobicyJobs({}, async (_url, init) => {
+            const headers = new Headers(init?.headers);
+            seenUserAgent = headers.get("user-agent") ?? undefined;
+            return new Response("Forbidden", { status: 403 });
+          }),
+        (err: unknown) => {
+          const e = err as { transient?: boolean; details?: { stage?: string; status?: number } };
+          assert.equal(e.transient, false);
+          assert.equal(e.details?.stage, "http_status");
+          assert.equal(e.details?.status, 403);
+          return true;
+        },
+      );
+      assert.ok(seenUserAgent?.startsWith("HuntDeck/1.0"));
+    });
+  });
 });

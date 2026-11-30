@@ -14,8 +14,23 @@ const ashby = z.object({ id: z.string().min(1).max(150), title: z.string().min(1
   applyUrl: httpsUrl.optional(), descriptionPlain: z.string().max(200000).optional(), descriptionHtml: z.string().max(200000).optional(),
   location: z.string().max(500).nullish(), isRemote: z.boolean().optional(), workplaceType: z.string().optional(),
   publishedAt: z.string().datetime({ offset: true }).optional(), isListed: z.boolean().optional() });
+export const DEFAULT_UPSTREAM_HEADERS: Record<string, string> = {
+  Accept: "application/json",
+  "User-Agent": "HuntDeck/1.0 (+https://hunt-deck.dominionsamuelola.workers.dev)",
+};
+
+export interface BoardErrorDetails {
+  stage?: string;
+  status?: number;
+}
+
 export class BoardRequestError extends Error {
-  constructor(public readonly transient: boolean) { super("Public job source unavailable."); }
+  constructor(
+    public readonly transient: boolean,
+    public readonly details?: BoardErrorDetails,
+  ) {
+    super("Public job source unavailable.");
+  }
 }
 export function safeHttpsUrl(candidate: string | null | undefined): string | null {
   if (!candidate || typeof candidate !== "string") return null;
@@ -30,10 +45,13 @@ export function safeHttpsUrl(candidate: string | null | undefined): string | nul
 }
 export async function readBoundedJson(response: Response): Promise<unknown> {
   if (!response.ok) {
-    throw new BoardRequestError(response.status === 429 || response.status >= 500);
+    throw new BoardRequestError(response.status === 429 || response.status >= 500, {
+      stage: "http_status",
+      status: response.status,
+    });
   }
   const reader = response.body?.getReader();
-  if (!reader) throw new BoardRequestError(false);
+  if (!reader) throw new BoardRequestError(false, { stage: "body_empty", status: response.status });
 
   const decoder = new TextDecoder();
   let body = "";
@@ -42,22 +60,25 @@ export async function readBoundedJson(response: Response): Promise<unknown> {
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
+      if (!value) continue;
       bytes += value.byteLength;
       if (bytes > 4 * 1024 * 1024) {
         await reader.cancel();
-        throw new BoardRequestError(false);
+        throw new BoardRequestError(false, { stage: "body_too_large" });
       }
       body += decoder.decode(value, { stream: true });
     }
     body += decoder.decode();
   } catch (error) {
-    throw error instanceof BoardRequestError ? error : new BoardRequestError(true);
+    throw error instanceof BoardRequestError
+      ? error
+      : new BoardRequestError(true, { stage: "body_read" });
   }
 
   try {
     return JSON.parse(body);
   } catch {
-    throw new BoardRequestError(false);
+    throw new BoardRequestError(false, { stage: "json_parse" });
   }
 }
 export function plainJobText(text: string) {

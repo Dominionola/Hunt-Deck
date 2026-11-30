@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getAuthenticatedUser } from "@/services/auth/serverAuth";
 import { freehireLiveSearchQuerySchema } from "@/lib/validations/freehire";
 import { fetchFreehireJobs } from "@/services/jobs/adapters/freehireAdapter";
+import { BoardRequestError } from "@/services/jobs/adapters/publicBoard";
 import { getOrSetCached } from "@/lib/cache";
 import { redis } from "@/lib/redis";
 
@@ -95,7 +96,13 @@ export async function GET(request: Request) {
     );
 
     return NextResponse.json(payload, { headers });
-  } catch {
+  } catch (error) {
+    const details = error instanceof BoardRequestError ? error.details : undefined;
+    console.error("[freehire-search] Upstream request failed", {
+      stage: details?.stage ?? "unknown",
+      upstreamStatus: details?.status ?? null,
+      errorName: error instanceof Error ? error.name : typeof error,
+    });
     return NextResponse.json(
       { error: "Freehire global catalog is temporarily unavailable." },
       { status: 503, headers }

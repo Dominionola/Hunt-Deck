@@ -1,6 +1,12 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { BoardRequestError, plainJobText, readBoundedJson, safeHttpsUrl } from "./publicBoard";
+import {
+  BoardRequestError,
+  DEFAULT_UPSTREAM_HEADERS,
+  plainJobText,
+  readBoundedJson,
+  safeHttpsUrl,
+} from "./publicBoard";
 import type { RawIngestedJob } from "./types";
 import { extractTechStack } from "../techStackExtractor";
 import { resolveDisplayCompanyName } from "@/services/contacts/contactIntelligenceService";
@@ -155,7 +161,7 @@ export async function fetchHimalayasJobs(
   if (options.cursor?.trim()) params.set("cursor", options.cursor.trim());
 
   const apiKey = process.env.HIMALAYAS_API_KEY?.trim();
-  const requestHeaders: Record<string, string> = { Accept: "application/json" };
+  const requestHeaders: Record<string, string> = { ...DEFAULT_UPSTREAM_HEADERS };
   if (apiKey) requestHeaders.Authorization = `Bearer ${apiKey}`;
 
   let response: Response;
@@ -166,13 +172,13 @@ export async function fetchHimalayasJobs(
       signal: AbortSignal.timeout(15000),
     });
   } catch {
-    throw new BoardRequestError(true);
+    throw new BoardRequestError(true, { stage: "network" });
   }
 
   const raw = await readBoundedJson(response);
   const envelope = himalayasResponseSchema.safeParse(raw);
   if (!envelope.success) {
-    throw new BoardRequestError(false);
+    throw new BoardRequestError(false, { stage: "schema" });
   }
 
   const jobs: HimalayasNormalizedJob[] = [];
