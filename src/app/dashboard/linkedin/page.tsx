@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { LinkedInOptimizerPane } from "@/features/linkedin/components/LinkedInOptimizerPane";
+import { LinkedInStudioShell } from "@/features/linkedin/components/LinkedInStudioShell";
 
 export const metadata: Metadata = {
   title: "LinkedIn Profile Intelligence Optimizer | Hunt Deck",
@@ -18,7 +18,7 @@ export default function LinkedInOptimizerPage() {
       </header>
 
       <section aria-label="LinkedIn Profile Optimizer Studio">
-        <LinkedInOptimizerPane />
+        <LinkedInStudioShell />
       </section>
     </div>
   );
