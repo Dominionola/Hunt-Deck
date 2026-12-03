@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
+import { RiArrowLeftLine, RiBriefcaseLine } from "@remixicon/react";
+import { ButtonLink } from "@/components/base/buttons/button";
 import { ResumeDropzone } from "./ResumeDropzone";
 import { SkillTagCloud } from "./SkillTagCloud";
 import { resumeParsedDataSchema, type ResumeParsedData } from "@/lib/validations/resume";
@@ -33,6 +35,7 @@ export function ResumeReviewDashboard({
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [hasSavedProfile, setHasSavedProfile] = useState(false);
 
   // Sync with live database on mount if initialData is not supplied
   React.useEffect(() => {
@@ -113,6 +116,7 @@ export function ResumeReviewDashboard({
         }
       }
       setSaveSuccess(true);
+      setHasSavedProfile(true);
       setTimeout(() => setSaveSuccess(false), 3000);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Save failed";
@@ -210,7 +214,15 @@ export function ResumeReviewDashboard({
           </p>
         </div>
 
-        <div className="flex items-center space-x-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <ButtonLink
+            href="/dashboard/tailor"
+            variant="ghost"
+            leadingIcon={RiArrowLeftLine}
+            className="min-h-11"
+          >
+            Back to Resume Hub
+          </ButtonLink>
           <button
             onClick={() => setResumeData(null)}
             className="px-3.5 py-2 text-xs font-medium text-[#5B6478] hover:text-[#16213A] bg-[#FAF7F0] hover:bg-[#FAF7F0]/80 border border-[#E5E1D8] rounded-lg transition-colors cursor-pointer"
@@ -237,6 +249,35 @@ export function ResumeReviewDashboard({
           </button>
         </div>
       </div>
+
+      {hasSavedProfile && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border-button-default bg-background-secondary-default p-4"
+        >
+          <p className="text-body-2-regular text-text-primary">
+            Master Resume saved. You can return to the Resume Hub or explore matched jobs now.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <ButtonLink
+              href="/dashboard/tailor"
+              variant="primary"
+              leadingIcon={RiArrowLeftLine}
+              className="min-h-11"
+            >
+              Back to Resume Hub
+            </ButtonLink>
+            <ButtonLink
+              href="/dashboard/jobs"
+              variant="secondary"
+              leadingIcon={RiBriefcaseLine}
+              className="min-h-11"
+            >
+              Browse Matching Jobs
+            </ButtonLink>
+          </div>
+        </div>
+      )}
 
       {/* Main Review Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

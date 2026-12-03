@@ -1,0 +1,35 @@
+name: JobSpy Scheduled Ingestion
+
+on:
+  schedule:
+    - cron: "0 */12 * * *"
+  workflow_dispatch:
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install JobSpy dependencies
+        run: pip install --upgrade python-jobspy requests
+
+      - name: Scrape and post regional jobs to Hunt Deck
+        env:
+          JOBSPY_INGEST_TOKEN: ${{ secrets.JOBSPY_INGEST_TOKEN }}
+          HUNTDECK_JOBSPY_URL: ${{ secrets.HUNTDECK_JOBSPY_URL }}
+        run: |
+          if [ -z "$HUNTDECK_JOBSPY_URL" ]; then
+            echo "HUNTDECK_JOBSPY_URL secret is not set; skipping."
+            exit 0
+          fi
+          python scripts/jobspy_ingest.py --query "Software Engineer" --location "Lagos, Nigeria" --country "Nigeria" --sites indeed --results 15 --post-url "$HUNTDECK_JOBSPY_URL"
+          python scripts/jobspy_ingest.py --query "Software Engineer" --location "London, UK" --country "UK" --sites indeed --results 15 --post-url "$HUNTDECK_JOBSPY_URL"
+          python scripts/jobspy_ingest.py --query "Product Manager" --location "New York, NY" --country "USA" --sites indeed --results 15 --post-url "$HUNTDECK_JOBSPY_URL"
+          python scripts/jobspy_ingest.py --query "Operations" --location "Nairobi, Kenya" --country "Kenya" --sites indeed --results 10 --post-url "$HUNTDECK_JOBSPY_URL"

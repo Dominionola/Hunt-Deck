@@ -7,6 +7,10 @@ import {
 } from "./publicBoard";
 import type { RawIngestedJob } from "./types";
 import { extractTechStack } from "../techStackExtractor";
+import {
+  extractCompanyOneLiner,
+  formatCleanLocation,
+} from "../jobPresentationCleaner";
 import { resolveDisplayCompanyName } from "@/services/contacts/contactIntelligenceService";
 import type {
   FreehireSourceFilter,
@@ -21,6 +25,8 @@ const freehireJobItemSchema = z
     title: z.string().min(1).max(300),
     company: z.string().min(1).max(200),
     company_slug: z.string().max(200).nullish(),
+    company_logo: z.string().nullish(),
+    logo_url: z.string().nullish(),
     source: z.string().max(100).nullish(),
     external_id: z.string().max(200).nullish(),
     url: z.string().nullish(),
@@ -76,6 +82,8 @@ export type FreehireNormalizedJob = RawIngestedJob & {
   publicSlug: string;
   sourceName: string;
   techStack: string[];
+  companyLogo?: string | null;
+  companySummary?: string | null;
 };
 
 function safeHttpsUrl(candidate: string | null | undefined): string | null {
@@ -136,11 +144,10 @@ function normalizeFreehireItem(entry: unknown): FreehireNormalizedJob | null {
   const description = plainJobText(item.description ?? "");
   if (description.length < 20) return null;
 
-  const locationParts = [
-    item.location?.trim(),
-    ...(item.location ? [] : item.countries ?? []),
-  ].filter((v): v is string => Boolean(v));
-  const location = locationParts.length > 0 ? locationParts.join(", ").slice(0, 500) : undefined;
+  const location = formatCleanLocation(item.location, item.countries, item.regions);
+  const companyLogo = safeHttpsUrl(item.company_logo) ?? safeHttpsUrl(item.logo_url);
+  const displayCompany = resolveDisplayCompanyName(item.company.trim(), description).slice(0, 200);
+  const companySummary = extractCompanyOneLiner(displayCompany, description);
 
   const directUrl = safeHttpsUrl(item.apply_url) ?? safeHttpsUrl(item.url);
   const applicationUrl = directUrl ?? `https://freehire.me/jobs/${encodeURIComponent(item.public_slug)}`;
@@ -170,7 +177,9 @@ function normalizeFreehireItem(entry: unknown): FreehireNormalizedJob | null {
     publicSlug: item.public_slug,
     sourceName: item.source ?? "freehire",
     title: item.title.trim().slice(0, 300),
-    company: resolveDisplayCompanyName(item.company.trim(), description).slice(0, 200),
+    company: displayCompany,
+    companyLogo,
+    companySummary,
     description,
     location,
     salaryMin,

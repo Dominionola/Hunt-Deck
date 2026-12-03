@@ -3,12 +3,12 @@
 import { useState } from "react";
 import { z } from "zod";
 import { Button } from "@/components/base/buttons/button";
-import { ingestionSourceSchema } from "@/lib/validations/jobIngestion";
+import { ingestionSourceSchema, type IngestionSource } from "@/lib/validations/jobIngestion";
 
 const responseSchema = z.object({ schedules: z.array(z.object({ id: z.string().uuid(), platform: z.string(), board: z.string(), enabled: z.boolean(), nextRunAt: z.string(), intervalHours: z.number() })).max(100) });
 type Schedule = z.infer<typeof responseSchema>["schedules"][number];
 
-export function ScheduledSources({ platform, board }: { platform: "GREENHOUSE" | "LEVER" | "ASHBY"; board: string }) {
+export function ScheduledSources({ platform, board }: { platform: IngestionSource["platform"]; board: string }) {
   const [items, setItems] = useState<Schedule[]>([]);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ingestionSourceSchema, type IngestionSource } from "@/lib/validations/jobIngestion";
+import { fetchRecruiteeBoard, fetchSmartRecruitersBoard, fetchWorkableBoard } from "./internationalAtsAdapters";
 import type { RawIngestedJob } from "./types";
 
 const httpsUrl = z.string().url().refine((url) => new URL(url).protocol === "https:");
@@ -91,6 +92,22 @@ export function plainJobText(text: string) {
 /** Each bounded batch exposes its next offset; callers must not treat offsets as a stable snapshot. */
 export async function fetchPublicBoard(input: IngestionSource, fetcher = fetch, startOffset = 0) {
   const source = ingestionSourceSchema.parse(input);
+  if (source.platform === "WORKABLE" || source.platform === "SMARTRECRUITERS" || source.platform === "RECRUITEE") {
+    // These boards return a single page, so only the first batch is valid.
+    if (startOffset !== 0) throw new BoardRequestError(false);
+    let jobs: RawIngestedJob[];
+    try {
+      jobs = source.platform === "WORKABLE" ? await fetchWorkableBoard(source.board, fetcher)
+        : source.platform === "SMARTRECRUITERS" ? await fetchSmartRecruitersBoard(source.board, fetcher)
+          : await fetchRecruiteeBoard(source.board, fetcher);
+    } catch (error) {
+      // Adapters cannot separate schema drift from network faults, so retry both; the queue bounds attempts.
+      throw error instanceof BoardRequestError ? error : new BoardRequestError(true);
+    }
+    // The observation contract accepts at most 200 rows per batch.
+    const batch = jobs.slice(0, 200);
+    return { fetched: batch.length, selected: batch.length, invalid: 0, jobs: batch, incomplete: false, nextOffset: null };
+  }
   if (!Number.isSafeInteger(startOffset) || startOffset < 0 || startOffset > 10000 || startOffset % 200 !== 0) {
     throw new BoardRequestError(false);
   }

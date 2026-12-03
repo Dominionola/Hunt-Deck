@@ -56,7 +56,7 @@ it("rehearses Cloudflare job_ingestion outbox, checkpoints, retries, admin auth,
     const deps = {
       authorized: async (userId: string) => userId === "admin_1",
       allowSource: async () => true,
-      fetchBoard: async (_source: { platform: "GREENHOUSE" | "LEVER" | "ASHBY"; board: string }, _fetcher?: typeof fetch, offset = 0) => {
+      fetchBoard: async (_source: { platform: "GREENHOUSE" | "LEVER" | "ASHBY" | "WORKABLE" | "SMARTRECRUITERS" | "RECRUITEE"; board: string }, _fetcher?: typeof fetch, offset = 0) => {
         calls++;
         offsetsSeen.push(offset);
         if (calls === 2) throw new BoardRequestError(true);

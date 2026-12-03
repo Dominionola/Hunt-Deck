@@ -1,27 +1,26 @@
 import React from "react";
 import { redirect } from "next/navigation";
-import { TailorClient } from "@/features/tailor/components/TailorClient";
+import { ResumeHubClient } from "@/features/tailor/components/ResumeHubClient";
 import { getAuthenticatedUser } from "@/services/auth/serverAuth";
-import { loadTailorWorkspaceData } from "@/services/tailor/loadTailorContext";
+import { loadResumeHubData } from "@/services/tailor/loadResumeHub";
 
 export const metadata = {
-  title: "ATS Application Pack Generator | Hunt Deck",
-  description: "3-pass ATS bullet rewriter, bespoke 4-paragraph cover letter engine, and live pre-flight audit.",
+  title: "Resume Hub — Master & Tailored Resumes | Hunt Deck",
+  description:
+    "Audit and refine your Master Resume baseline, manage tailored resumes by job, and launch new tailoring packs.",
 };
 
 export default async function TailorPage() {
   const user = await getAuthenticatedUser();
   if (!user) redirect("/login");
 
-  const context = await loadTailorWorkspaceData(user.id);
+  const hub = await loadResumeHubData(user.id);
 
   return (
-    <TailorClient
-      initialJobId={context.targetJob?.id}
-      initialTargetJob={context.targetJob}
-      initialAvailableJobs={context.availableJobs}
-      initialCandidateProfile={context.candidateProfile}
-      initialPipelineApp={context.existingPipelineApp}
+    <ResumeHubClient
+      initialMasterResume={hub.masterResume}
+      tailoredApplications={hub.tailoredApplications}
+      suggestedJobs={hub.suggestedJobs}
     />
   );
 }

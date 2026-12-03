@@ -25,17 +25,25 @@ const probeMatchSchema = ingestionSourceSchema.extend({
 type ProbeMatch = z.infer<typeof probeMatchSchema>;
 
 const panel = "rounded-3xl border border-border-button-default bg-background-primary-default p-5 sm:p-6";
+const PLATFORM_OPTIONS = ["GREENHOUSE", "LEVER", "ASHBY", "WORKABLE", "SMARTRECRUITERS", "RECRUITEE"] as const;
+const PLATFORM_LABELS: Record<(typeof PLATFORM_OPTIONS)[number], string> = {
+  GREENHOUSE: "Greenhouse", LEVER: "Lever", ASHBY: "Ashby",
+  WORKABLE: "Workable", SMARTRECRUITERS: "SmartRecruiters", RECRUITEE: "Recruitee",
+};
 
 function boardReviewUrl(source: IngestionSource): string {
   const board = encodeURIComponent(source.board);
   if (source.platform === "ASHBY") return `https://jobs.ashbyhq.com/${board}`;
   if (source.platform === "GREENHOUSE") return `https://job-boards.greenhouse.io/${board}`;
+  if (source.platform === "WORKABLE") return `https://apply.workable.com/${board}/`;
+  if (source.platform === "SMARTRECRUITERS") return `https://jobs.smartrecruiters.com/${board}`;
+  if (source.platform === "RECRUITEE") return `https://${board}.recruitee.com/`;
   return `https://jobs.lever.co/${board}`;
 }
 
 export function SourceManagement() {
   const [board, setBoard] = useState("");
-  const [platform, setPlatform] = useState<"GREENHOUSE" | "LEVER" | "ASHBY">("GREENHOUSE");
+  const [platform, setPlatform] = useState<IngestionSource["platform"]>("GREENHOUSE");
   const [ingestion, setIngestion] = useState<{ jobId?: string; busy: boolean; message: string }>({ busy: false, message: "" });
   const [leads, setLeads] = useState<{ status: "idle" | "loading" | "ready" | "error"; items: IngestionSource[]; page: number }>({ status: "idle", items: [], page: 0 });
   const [startups, setStartups] = useState<{ status: "idle" | "loading" | "ready" | "error"; items: StartupLead[]; page: number }>({ status: "idle", items: [], page: 0 });
@@ -127,8 +135,8 @@ export function SourceManagement() {
   return <div className="space-y-5">
     <section className={panel}>
       <h2 className="text-headline-medium">Import a public ATS board</h2>
-      <p className="mt-2 text-body-2-regular text-text-secondary">Explicit source only; up to 1,000 records per source per run. Requires a running job ingestion worker. Identical source requests within ten minutes reuse one job.</p>
-      <div className="mt-4 flex flex-wrap gap-2">{(["GREENHOUSE", "LEVER", "ASHBY"] as const).map((item) => <Button key={item} variant={platform === item ? "primary" : "secondary"} aria-pressed={platform === item} className="min-h-11" disabled={ingestion.busy} onClick={() => setPlatform(item)}>{item === "GREENHOUSE" ? "Greenhouse" : item === "LEVER" ? "Lever" : "Ashby"}</Button>)}</div>
+      <p className="mt-2 text-body-2-regular text-text-secondary">Explicit source only; Greenhouse, Lever and Ashby collect up to 1,000 records per run, while Workable, SmartRecruiters and Recruitee collect one bounded batch of up to 200. Requires a running job ingestion worker. Identical source requests within ten minutes reuse one job.</p>
+      <div className="mt-4 flex flex-wrap gap-2">{PLATFORM_OPTIONS.map((item) => <Button key={item} variant={platform === item ? "primary" : "secondary"} aria-pressed={platform === item} className="min-h-11" disabled={ingestion.busy} onClick={() => setPlatform(item)}>{PLATFORM_LABELS[item]}</Button>)}</div>
       <form className="mt-4 flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); void ingest(); }}><Input label="Board identifier" value={board} onChange={setBoard} isDisabled={ingestion.busy} fieldClassName="min-h-11" /><Button type="submit" disabled={ingestion.busy} className="min-h-11">{ingestion.busy ? "Ingestion pending…" : "Queue ingestion"}</Button></form>
       {ingestion.message && <p role="status" className="mt-3 text-body-regular text-text-secondary">{ingestion.message}</p>}
 

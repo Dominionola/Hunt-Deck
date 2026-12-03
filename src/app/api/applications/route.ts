@@ -17,6 +17,16 @@ const createOpportunitySchema = z.object({
   fitScore: z.number().min(0).max(100).optional(),
   stage: z.enum(["saved", "tailored", "applied", "interviewing", "offer"]).optional(),
   coverLetterText: z.string().max(50000).optional(),
+  tailoredRoles: z
+    .array(
+      z.object({
+        company: z.string().min(1).max(200),
+        title: z.string().min(1).max(200),
+        bullets: z.array(z.string().max(1000)).max(20),
+      })
+    )
+    .max(20)
+    .optional(),
   notes: z.array(z.string()).optional(),
   tags: z.array(z.string()).optional(),
   contact: z

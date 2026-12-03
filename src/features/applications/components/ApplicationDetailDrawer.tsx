@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import {
   Calendar,
   CheckCircle,
@@ -50,6 +51,8 @@ export function ApplicationDetailDrawer({
 }: ApplicationDetailDrawerProps) {
   const [newNote, setNewNote] = useState("");
   const [isFollowUpModalOpen, setIsFollowUpModalOpen] = useState(false);
+  const [isRunningApply, setIsRunningApply] = useState(false);
+  const [liveApplyReport, setLiveApplyReport] = useState(application?.applyReport);
 
   if (!application) return null;
 
@@ -57,12 +60,66 @@ export function ApplicationDetailDrawer({
 
   const handleCopyPitch = () => {
     const contactGreeting = application.contact?.name.split(" ")[0] || "there";
-    const pitchText = `Hi ${contactGreeting}, noticed the ${application.role} opening at ${application.company}. Given my background in ${application.tags.slice(0, 2).join(" and ")}, I've tailored an overview of my work: https://huntdeck.com/p/candidate`;
+    const skillsHint =
+      application.tags.length > 0
+        ? `my background in ${application.tags.slice(0, 2).join(" and ")}`
+        : "my relevant experience";
+    const pitchText = `Hi ${contactGreeting}, I noticed the ${application.role} opening at ${application.company}. Given ${skillsHint}, I just submitted my application and would love to connect briefly about how I can contribute to the team.`;
 
     navigator.clipboard?.writeText(pitchText);
     toast.success("Outreach Pitch Copied", {
       description: `Direct message template for ${application.company} ready to paste.`,
     });
+  };
+
+  const handleCopyCoverLetter = () => {
+    if (!application.coverLetterText) return;
+    navigator.clipboard?.writeText(application.coverLetterText);
+    toast.success("Cover Letter Copied", {
+      description: `Tailored cover letter for ${application.company} copied to clipboard.`,
+    });
+  };
+
+  const activeApplyReport = liveApplyReport ?? application.applyReport;
+
+  const handleRunSupervisedApply = async () => {
+    if (!application.portalUrl || !/^https?:\/\//i.test(application.portalUrl)) {
+      toast.error("Valid Portal URL Required", {
+        description: "Add an http:// or https:// application URL to run Supervised Apply.",
+      });
+      return;
+    }
+
+    setIsRunningApply(true);
+    try {
+      const res = await fetch("/api/applications/supervised-apply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          applicationId: application.id,
+          applicationUrl: application.portalUrl,
+          company: application.company,
+          role: application.role,
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        error?: string;
+        report?: typeof activeApplyReport;
+      } | null;
+      if (!res.ok || !data?.report) {
+        throw new Error(data?.error ?? "Could not run Supervised Apply.");
+      }
+      setLiveApplyReport(data.report);
+      toast.success("Supervised Apply Report Ready", {
+        description: data.report.summary,
+      });
+    } catch (err) {
+      toast.error("Supervised Apply Unavailable", {
+        description: err instanceof Error ? err.message : "Could not run TinyFish pre-fill.",
+      });
+    } finally {
+      setIsRunningApply(false);
+    }
   };
 
   const handleAddNoteSubmit = (e: React.FormEvent) => {
@@ -189,6 +246,17 @@ export function ApplicationDetailDrawer({
                       <ArrowSquareOut size={14} weight="bold" />
                     </a>
                   )}
+
+                  {/* Jump Back to Tailor Workspace */}
+                  {application.jobId && (
+                    <Link
+                      href={`/dashboard/tailor/${encodeURIComponent(application.jobId)}`}
+                      className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#FAF7F0] hover:bg-[#EDF3F7] text-[#16213A] border border-[#E5E1D8] text-xs font-semibold transition-colors active:scale-[0.98] shrink-0"
+                    >
+                      <Sparkle size={14} className="text-[#2D5F8A]" weight="fill" />
+                      <span>Tailor Workspace</span>
+                    </Link>
+                  )}
                 </div>
               </div>
             );
@@ -259,6 +327,122 @@ export function ApplicationDetailDrawer({
                 <Clock size={15} />
                 <span>Open Follow-Up Cadence &amp; AI Drafts</span>
               </button>
+            </div>
+          )}
+
+          {/* Saved Tailored Resume Bullets */}
+          {application.tailoredRoles && application.tailoredRoles.length > 0 && (
+            <div className="p-4 rounded-2xl bg-white border border-[#E5E1D8] space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-bold text-[#5B6478] uppercase tracking-wider">
+                  Tailored Resume Snapshot
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const text = application.tailoredRoles!
+                      .map((r) => `${r.title} — ${r.company}\n${r.bullets.map((b) => `• ${b}`).join("\n")}`)
+                      .join("\n\n");
+                    navigator.clipboard?.writeText(text);
+                    toast.success("Tailored Bullets Copied", {
+                      description: `Copied tailored bullets for ${application.company}.`,
+                    });
+                  }}
+                  className="text-xs text-[#2D5F8A] hover:underline flex items-center gap-1 font-semibold"
+                >
+                  <Copy size={13} />
+                  <span>Copy Bullets</span>
+                </button>
+              </div>
+              <div className="max-h-44 overflow-y-auto space-y-2.5 rounded-xl bg-[#FAF7F0] border border-[#E5E1D8] p-3 text-xs text-[#16213A]">
+                {application.tailoredRoles.map((r, i) => (
+                  <div key={`${r.company}-${i}`} className="space-y-1">
+                    <p className="font-semibold">
+                      {r.title} · <span className="text-[#5B6478] font-normal">{r.company}</span>
+                    </p>
+                    <ul className="space-y-1 text-[#5B6478]">
+                      {r.bullets.slice(0, 3).map((b, bi) => (
+                        <li key={bi}>• {b}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Saved Cover Letter Preview */}
+          {application.coverLetterText && (
+            <div className="p-4 rounded-2xl bg-white border border-[#E5E1D8] space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-bold text-[#5B6478] uppercase tracking-wider">
+                  Tailored Cover Letter
+                </span>
+                <button
+                  type="button"
+                  onClick={handleCopyCoverLetter}
+                  className="text-xs text-[#2D5F8A] hover:underline flex items-center gap-1 font-semibold"
+                >
+                  <Copy size={13} />
+                  <span>Copy Cover Letter</span>
+                </button>
+              </div>
+              <div className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded-xl bg-[#FAF7F0] border border-[#E5E1D8] p-3 text-xs leading-relaxed text-[#5B6478]">
+                {application.coverLetterText}
+              </div>
+            </div>
+          )}
+
+          {/* Supervised Apply (TinyFish) */}
+          {application.portalUrl && /^https?:\/\//i.test(application.portalUrl) && (
+            <div className="p-4 rounded-2xl bg-white border border-[#E5E1D8] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[10px] font-bold text-[#5B6478] uppercase tracking-wider">
+                  Supervised Apply (TinyFish)
+                </span>
+                <button
+                  type="button"
+                  disabled={isRunningApply}
+                  onClick={() => void handleRunSupervisedApply()}
+                  className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-xl bg-[#16213A] hover:bg-[#0D1527] text-white text-xs font-semibold transition-colors disabled:opacity-50"
+                >
+                  <Sparkle size={13} weight="fill" />
+                  <span>{isRunningApply ? "Pre-filling form…" : "Pre-fill & Generate Report"}</span>
+                </button>
+              </div>
+
+              {activeApplyReport ? (
+                <div className="rounded-xl bg-[#FAF7F0] border border-[#E5E1D8] p-3 space-y-2 text-xs text-[#16213A]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold">Status: {activeApplyReport.status}</span>
+                    {activeApplyReport.verificationRequired && (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-semibold">
+                        2FA / Verification needed
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[#5B6478]">{activeApplyReport.summary}</p>
+                  {activeApplyReport.fieldsFilled.length > 0 && (
+                    <p className="text-[11px] text-[#5B6478]">
+                      <strong>Filled:</strong> {activeApplyReport.fieldsFilled.join(", ")}
+                    </p>
+                  )}
+                  {activeApplyReport.unansweredQuestions.length > 0 && (
+                    <div className="text-[11px] text-amber-900">
+                      <strong>Needs your input:</strong>
+                      <ul className="list-disc ps-4 mt-1">
+                        {activeApplyReport.unansweredQuestions.map((q, qi) => (
+                          <li key={qi}>{q}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className="text-xs text-[#5B6478]">
+                  Pre-fill standard fields on the application portal and get a structured report of any custom questions or verification steps.
+                </p>
+              )}
             </div>
           )}
 

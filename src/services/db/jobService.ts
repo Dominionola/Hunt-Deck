@@ -2,11 +2,31 @@ import { db } from "@/lib/db";
 import type { JobQueryInput } from "@/lib/validations/job";
 import type { Prisma } from "@prisma/client";
 import { buildRegionPrismaWhere } from "@/services/jobs/regionFilter";
+import { expandLocationSearchTerms, isGlobalRemoteLocationTag } from "@/services/jobs/locationFilter";
+import {
+  extractCompanyOneLiner,
+  formatCleanLocation,
+} from "@/services/jobs/jobPresentationCleaner";
 import { extractTechStack, resolveStackSearchTerms } from "@/services/jobs/techStackExtractor";
 
 export async function getJobs(query: JobQueryInput, userId?: string) {
-  const { search, titles, stack, regionScope, remoteType, minSalary, platform, location, page, limit } =
-    query;
+  const {
+    search,
+    titles,
+    stack,
+    regionScope,
+    remoteType,
+    minSalary,
+    platform,
+    location,
+    locations,
+    excludedKeywords,
+    jobType,
+    experience,
+    visaOnly,
+    page,
+    limit,
+  } = query;
 
   const andConditions: Prisma.JobPostingWhereInput[] = [];
   if (process.env.JOB_SOURCE_CLOSURE_ENABLED === "1") {
@@ -55,8 +75,88 @@ export async function getJobs(query: JobQueryInput, userId?: string) {
     where.atsPlatform = platform;
   }
 
-  if (location) {
-    where.location = { contains: location, mode: "insensitive" };
+  const effectiveLocations = [...(locations ?? []), ...(location ? [location] : [])];
+  if (effectiveLocations.length > 0) {
+    const locationTerms = expandLocationSearchTerms(effectiveLocations);
+    const hasGlobalRemote = effectiveLocations.some(isGlobalRemoteLocationTag);
+    const locationOr: Prisma.JobPostingWhereInput[] = locationTerms.map((term) => ({
+      location: { contains: term, mode: "insensitive" },
+    }));
+    if (hasGlobalRemote) {
+      locationOr.push({ remoteType: "REMOTE_ONLY" });
+    }
+    andConditions.push({ OR: locationOr });
+  }
+
+  if (excludedKeywords?.length) {
+    for (const kw of excludedKeywords) {
+      andConditions.push({
+        NOT: {
+          OR: [
+            { title: { contains: kw, mode: "insensitive" } },
+            { company: { contains: kw, mode: "insensitive" } },
+            { description: { contains: kw, mode: "insensitive" } },
+          ],
+        },
+      });
+    }
+  }
+
+  if (jobType === "INTERNSHIP") {
+    andConditions.push({ title: { contains: "intern", mode: "insensitive" } });
+  } else if (jobType === "CONTRACT") {
+    andConditions.push({
+      OR: [
+        { title: { contains: "contract", mode: "insensitive" } },
+        { title: { contains: "freelance", mode: "insensitive" } },
+        { description: { contains: "contract", mode: "insensitive" } },
+      ],
+    });
+  } else if (jobType === "FULL_TIME") {
+    andConditions.push({
+      NOT: {
+        OR: [
+          { title: { contains: "intern", mode: "insensitive" } },
+          { title: { contains: "contract", mode: "insensitive" } },
+          { title: { contains: "freelance", mode: "insensitive" } },
+        ],
+      },
+    });
+  }
+
+  if (experience === "ENTRY") {
+    andConditions.push({
+      NOT: {
+        OR: [
+          { title: { contains: "senior", mode: "insensitive" } },
+          { title: { contains: "staff", mode: "insensitive" } },
+          { title: { contains: "principal", mode: "insensitive" } },
+          { title: { contains: "lead", mode: "insensitive" } },
+          { title: { contains: "director", mode: "insensitive" } },
+          { title: { contains: "manager", mode: "insensitive" } },
+        ],
+      },
+    });
+  } else if (experience === "SENIOR") {
+    andConditions.push({
+      OR: [
+        { title: { contains: "senior", mode: "insensitive" } },
+        { title: { contains: "staff", mode: "insensitive" } },
+        { title: { contains: "principal", mode: "insensitive" } },
+        { title: { contains: "lead", mode: "insensitive" } },
+        { title: { contains: "architect", mode: "insensitive" } },
+      ],
+    });
+  }
+
+  if (visaOnly) {
+    andConditions.push({
+      OR: [
+        { description: { contains: "visa", mode: "insensitive" } },
+        { description: { contains: "sponsorship", mode: "insensitive" } },
+        { description: { contains: "relocation", mode: "insensitive" } },
+      ],
+    });
   }
 
   const [items, total] = await Promise.all([
@@ -83,6 +183,8 @@ export async function getJobs(query: JobQueryInput, userId?: string) {
   return {
     items: items.map(({ description, ...job }) => ({
       ...job,
+      location: formatCleanLocation(job.location) ?? job.location,
+      companySummary: extractCompanyOneLiner(job.company, description),
       techStack: extractTechStack(job.title, description),
     })),
     pagination: {
@@ -118,7 +220,7 @@ export async function upsertJobPosting(data: {
   salaryMin?: number;
   salaryMax?: number;
   remoteType?: "REMOTE_ONLY" | "HYBRID" | "ONSITE" | "ANY";
-  atsPlatform?: "GREENHOUSE" | "LEVER" | "ASHBY" | "WORKDAY" | "OTHER";
+  atsPlatform?: "GREENHOUSE" | "LEVER" | "ASHBY" | "WORKABLE" | "SMARTRECRUITERS" | "RECRUITEE" | "WORKDAY" | "OTHER";
   applicationUrl: string;
   externalJobId?: string;
   postedAt?: Date;

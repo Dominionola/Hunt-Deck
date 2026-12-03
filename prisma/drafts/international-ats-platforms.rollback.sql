@@ -1,0 +1,4 @@
+-- PostgreSQL cannot remove enum values. Reverting requires recreating the
+-- "AtsPlatform" type and every dependent column, and only while no row stores
+-- WORKABLE / SMARTRECRUITERS / RECRUITEE. This file is documentation only;
+-- do not run it as an automatic rollback.

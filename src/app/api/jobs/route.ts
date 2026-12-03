@@ -57,7 +57,7 @@ export async function POST(request?: Request) {
     let body: unknown;
     try { body = JSON.parse(raw); } catch { return NextResponse.json({ error: "Invalid job sources." }, { status: 400, headers }); }
     const parsed = ingestionRequestSchema.safeParse(body);
-    if (!parsed.success) return NextResponse.json({ error: "Choose 1–5 valid Greenhouse or Lever board identifiers." }, { status: 400, headers });
+    if (!parsed.success) return NextResponse.json({ error: "Choose 1–5 valid public ATS board identifiers." }, { status: 400, headers });
     const job = await enqueueJobIngestion({ userId: user.id, sources: parsed.data.sources });
     return NextResponse.json({ jobId: job.id }, { status: 202, headers });
   } catch {

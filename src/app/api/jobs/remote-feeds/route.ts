@@ -4,6 +4,8 @@ import { getAuthenticatedUser } from "@/services/auth/serverAuth";
 import { remoteFeedQuerySchema } from "@/lib/validations/remoteFeeds";
 import { fetchHimalayasJobs } from "@/services/jobs/adapters/himalayasAdapter";
 import { fetchJobicyJobs } from "@/services/jobs/adapters/jobicyAdapter";
+import { fetchArbeitnowJobs } from "@/services/jobs/adapters/arbeitnowAdapter";
+import { fetchRemotiveJobs } from "@/services/jobs/adapters/remotiveAdapter";
 import { BoardRequestError } from "@/services/jobs/adapters/publicBoard";
 import { getOrSetCached } from "@/lib/cache";
 import { redis } from "@/lib/redis";
@@ -77,6 +79,37 @@ export async function GET(request: Request) {
       parsed.data,
       ttlSeconds,
       async () => {
+        if (parsed.data.provider === "arbeitnow") {
+          const result = await fetchArbeitnowJobs({
+            query: parsed.data.q,
+            geo: parsed.data.geo,
+            limit: parsed.data.limit,
+          });
+          return {
+            success: true as const,
+            provider: result.provider,
+            totalAvailable: result.totalAvailable,
+            nextCursor: result.nextCursor,
+            hasMore: result.hasMore,
+            items: result.items,
+          };
+        }
+
+        if (parsed.data.provider === "remotive") {
+          const result = await fetchRemotiveJobs({
+            query: parsed.data.q,
+            limit: parsed.data.limit,
+          });
+          return {
+            success: true as const,
+            provider: result.provider,
+            totalAvailable: result.totalAvailable,
+            nextCursor: result.nextCursor,
+            hasMore: result.hasMore,
+            items: result.items,
+          };
+        }
+
         if (parsed.data.provider === "jobicy") {
           const result = await fetchJobicyJobs({
             query: parsed.data.q,

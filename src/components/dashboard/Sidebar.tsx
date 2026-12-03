@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { RiDashboardLine, RiSearchLine, RiKanbanView, RiFileTextLine, RiSparklingLine, RiMicLine, RiLineChartLine, RiUserLine, RiCloseLine, RiSettings3Line } from "@remixicon/react";
+import { RiDashboardLine, RiSearchLine, RiKanbanView, RiFileTextLine, RiSparklingLine, RiUserLine, RiCloseLine, RiSettings3Line } from "@remixicon/react";
 import { Button, ButtonLink } from "@/components/base/buttons/button";
 import { Drawer } from "@/components/base/drawer/drawer";
 import { ScrollFade, useScrollFade } from "@/components/foundations/scroll-fade/scroll-fade";
@@ -14,10 +14,8 @@ const items = [
   { label: "Mission Control", icon: RiDashboardLine, href: "/dashboard" },
   { label: "Job Discovery", icon: RiSearchLine, href: "/dashboard/jobs" },
   { label: "Pipeline CRM", icon: RiKanbanView, href: "/dashboard/applications" },
-  { label: "ATS Tailor", icon: RiFileTextLine, href: "/dashboard/tailor" },
+  { label: "Resume Writer", icon: RiFileTextLine, href: "/dashboard/tailor" },
   { label: "LinkedIn Optimizer", icon: RiSparklingLine, href: "/dashboard/linkedin" },
-  { label: "Interview Prep", icon: RiMicLine, href: "/dashboard/interview-prep" },
-  { label: "Career Intelligence", icon: RiLineChartLine, href: "/dashboard/analytics" },
   { label: "Master Profile", icon: RiUserLine, href: "/dashboard/resume" },
 ];
 function NavigationContent({ mobile = false }: { mobile?: boolean }) {

@@ -9,7 +9,7 @@ import { resolveDisplayCompanyName } from "@/services/contacts/contactIntelligen
 
 type PipelineMetadata = Partial<Pick<PipelineApplication,
   "stage" | "workArrangement" | "salary" | "fitScore" | "followUpDueDate" |
-  "interviewDate" | "contact" | "notes" | "tags" | "portalUrl" | "source"
+  "interviewDate" | "contact" | "notes" | "tags" | "portalUrl" | "source" | "tailoredRoles" | "applyReport"
 >>;
 
 export function mapStageToStatus(stage: PipelineStage): ApplicationStatus {
@@ -68,12 +68,16 @@ export function toPipelineApplication(app: {
     [AtsPlatform.GREENHOUSE]: "greenhouse",
     [AtsPlatform.LEVER]: "lever",
     [AtsPlatform.ASHBY]: "ashby",
+    [AtsPlatform.WORKABLE]: "direct",
+    [AtsPlatform.SMARTRECRUITERS]: "direct",
+    [AtsPlatform.RECRUITEE]: "direct",
     [AtsPlatform.WORKDAY]: "direct",
     [AtsPlatform.OTHER]: "direct",
   };
 
   return {
     id: app.id,
+    jobId: app.job?.id,
     company: resolveDisplayCompanyName(app.job?.company || "Target Company", app.job?.description ?? undefined),
     role: app.job?.title || "Role",
     location: app.job?.location || "Remote",
@@ -95,6 +99,9 @@ export function toPipelineApplication(app: {
     tags: Array.isArray(meta.tags) ? meta.tags : ["Target Role"],
     portalUrl: meta.portalUrl || app.job?.applicationUrl,
     description: app.job?.description ?? undefined,
+    coverLetterText: app.coverLetterText ?? undefined,
+    tailoredRoles: Array.isArray(meta.tailoredRoles) ? meta.tailoredRoles : undefined,
+    applyReport: meta.applyReport,
     source: meta.source || atsSourceMap[app.job?.atsPlatform] || "direct",
   };
 }

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const ingestionSourceSchema = z.object({
-  platform: z.enum(["GREENHOUSE", "LEVER", "ASHBY"]),
+  platform: z.enum(["GREENHOUSE", "LEVER", "ASHBY", "WORKABLE", "SMARTRECRUITERS", "RECRUITEE"]),
   board: z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9_-]{0,79}$/),
 }).strict();
 export const ingestionRequestSchema = z.object({

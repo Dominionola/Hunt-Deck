@@ -56,6 +56,7 @@ export type InlineResumeOutcome =
  * (e.g. serverless deployments on Cloudflare Workers Free plan).
  */
 export function shouldProcessResumeInline(): boolean {
+  if (process.env.RESUME_INLINE_PROCESSING === "1") return true;
   return !isCloudflareResumeQueueEnabled() && !process.env.REDIS_URL?.trim();
 }
 

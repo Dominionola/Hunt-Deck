@@ -5,6 +5,8 @@ import { CLOUDFLARE_BGE_M3_MODEL, CLOUDFLARE_BGE_M3_VERSION } from "@/services/a
 import { getRoleTitleCatalog } from "@/services/matching/roleTitleIndex";
 import { visibleSourcePredicate } from "./sourceVisibility";
 import { buildRegionSqlClause } from "./regionFilter";
+import { expandLocationSearchTerms, isGlobalRemoteLocationTag } from "./locationFilter";
+import { extractCompanyOneLiner, formatCleanLocation } from "./jobPresentationCleaner";
 import { extractTechStack, resolveStackSearchTerms } from "./techStackExtractor";
 
 export async function getPersonalizedJobs(userId: string, query: JobQueryInput) {
@@ -48,8 +50,38 @@ export async function getPersonalizedJobs(userId: string, query: JobQueryInput) 
   if (query.platform) clauses.push(Prisma.sql`j."atsPlatform" = ${query.platform}::"AtsPlatform"`);
   const minSalary = query.minSalary ?? profile?.minSalary;
   if (minSalary) clauses.push(Prisma.sql`j."salaryMin" >= ${minSalary}`);
-  if (query.location) clauses.push(Prisma.sql`j.location ILIKE ${`%${escapeLike(query.location)}%`}`);
-  else if (profile?.preferredLocations.length) clauses.push(Prisma.sql`(${Prisma.join(profile.preferredLocations.map((location) => Prisma.sql`j.location ILIKE ${`%${escapeLike(location)}%`}`), " OR ")})`);
+  const explicitLocations = [...(query.locations ?? []), ...(query.location ? [query.location] : [])];
+  if (explicitLocations.length > 0) {
+    const terms = expandLocationSearchTerms(explicitLocations);
+    const hasGlobalRemote = explicitLocations.some(isGlobalRemoteLocationTag);
+    const locClauses = terms.map((term) => Prisma.sql`j.location ILIKE ${`%${escapeLike(term)}%`}`);
+    if (hasGlobalRemote) locClauses.push(Prisma.sql`j."remoteType" = 'REMOTE_ONLY'`);
+    clauses.push(Prisma.sql`(${Prisma.join(locClauses, " OR ")})`);
+  } else if (profile?.preferredLocations.length) {
+    const terms = expandLocationSearchTerms(profile.preferredLocations);
+    clauses.push(Prisma.sql`(${Prisma.join(terms.map((loc) => Prisma.sql`j.location ILIKE ${`%${escapeLike(loc)}%`}`), " OR ")})`);
+  }
+  if (query.excludedKeywords?.length) {
+    for (const kw of query.excludedKeywords) {
+      const pattern = `%${escapeLike(kw)}%`;
+      clauses.push(Prisma.sql`NOT (j.title ILIKE ${pattern} OR j.company ILIKE ${pattern} OR j.description ILIKE ${pattern})`);
+    }
+  }
+  if (query.jobType === "INTERNSHIP") {
+    clauses.push(Prisma.sql`j.title ~* '\y(intern|internship)\y'`);
+  } else if (query.jobType === "CONTRACT") {
+    clauses.push(Prisma.sql`(j.title ~* '\y(contract|freelance|part[- ]time)\y' OR j.description ~* '\y(contract|freelance)\y')`);
+  } else if (query.jobType === "FULL_TIME") {
+    clauses.push(Prisma.sql`j.title !~* '\y(intern|internship|contract|freelance)\y'`);
+  }
+  if (query.experience === "ENTRY") {
+    clauses.push(Prisma.sql`j.title !~* '\y(senior|staff|principal|lead|director|vp|manager)\y'`);
+  } else if (query.experience === "SENIOR") {
+    clauses.push(Prisma.sql`j.title ~* '\y(senior|staff|principal|lead|architect)\y'`);
+  }
+  if (query.visaOnly) {
+    clauses.push(Prisma.sql`j.description ~* '\y(visa|sponsor|sponsorship|relocation)\y'`);
+  }
   const candidates = Prisma.sql`SELECT j.id, j.title, j.company, j.description, j.location, j."remoteType", j."atsPlatform", j."applicationUrl", j."postedAt", j."salaryMin", j."salaryMax",
     ${targetMatch} AS "matchesTargetRole",
     CASE WHEN j."embeddingModel" = r."embeddingModel" AND j."embeddingVersion" = r."embeddingVersion"
@@ -58,16 +90,22 @@ export async function getPersonalizedJobs(userId: string, query: JobQueryInput) 
     FROM job_postings j CROSS JOIN resumes r WHERE ${Prisma.join(clauses, " AND ")}`;
   // Excludes undefined cosine distance (zero vectors), NaN, or numerical junk.
   const ranked = Prisma.sql`WITH ranked AS (${candidates}) SELECT * FROM ranked WHERE "semanticSimilarity" BETWEEN ${query.minSimilarity ?? -100} AND 100`;
+  const orderByClause =
+    query.sort === "recent"
+      ? Prisma.sql`ORDER BY "postedAt" DESC, "semanticSimilarity" DESC, id ASC`
+      : Prisma.sql`ORDER BY ("semanticSimilarity" + CASE WHEN "matchesTargetRole" THEN 5 ELSE 0 END) DESC, "semanticSimilarity" DESC, "postedAt" DESC, id ASC`;
+
   const [items, counts] = await Promise.all([
     db.$queryRaw<Array<{ id: string; title: string; company: string; description: string; location: string | null; remoteType: string; atsPlatform: string;
       applicationUrl: string; postedAt: Date; salaryMin: number | null; salaryMax: number | null; semanticSimilarity: number; matchesTargetRole: boolean }>>`
-      ${ranked} ORDER BY ("semanticSimilarity" + CASE WHEN "matchesTargetRole" THEN 5 ELSE 0 END) DESC,
-        "semanticSimilarity" DESC, "postedAt" DESC, id ASC LIMIT ${query.limit} OFFSET ${(query.page - 1) * query.limit}`,
+      ${ranked} ${orderByClause} LIMIT ${query.limit} OFFSET ${(query.page - 1) * query.limit}`,
     db.$queryRaw<{ count: number }[]>`SELECT count(*)::int AS count FROM (${ranked}) result`,
   ]);
   const total = counts[0]?.count ?? 0;
   return { personalization: "ready" as const, items: items.map(({ description, ...job }) => ({
       ...job,
+      location: formatCleanLocation(job.location) ?? job.location,
+      companySummary: extractCompanyOneLiner(job.company, description),
       semanticSimilarity: Math.round(job.semanticSimilarity * 10) / 10,
       techStack: extractTechStack(job.title, description),
     })),

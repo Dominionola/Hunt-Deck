@@ -69,4 +69,20 @@ describe("Upstream Response Cache Layer (src/lib/cache.ts)", () => {
     assert.equal(second.cached, false);
     assert.equal(second.data.call, 2);
   });
+
+  it("keeps personalized entries isolated per user", async () => {
+    let calls = 0;
+    const loader = async () => ({ caller: ++calls });
+
+    const alice = await getOrSetCached("job-matches", { userId: "alice", page: 1 }, 45, loader);
+    const bob = await getOrSetCached("job-matches", { userId: "bob", page: 1 }, 45, loader);
+    const aliceAgain = await getOrSetCached("job-matches", { userId: "alice", page: 1 }, 45, loader);
+
+    assert.equal(alice.cached, false);
+    assert.equal(bob.cached, false);
+    assert.equal(aliceAgain.cached, true);
+    assert.equal(calls, 2);
+    assert.deepEqual(aliceAgain.data, { caller: 1 });
+    assert.deepEqual(bob.data, { caller: 2 });
+  });
 });

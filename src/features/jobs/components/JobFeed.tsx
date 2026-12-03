@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -10,28 +10,85 @@ import {
   RiCloseLine,
   RiBuildingLine,
   RiBriefcaseLine,
+  RiFilter3Line,
   RiStarLine,
+  RiAddLine,
+  RiBookmarkLine,
+  RiBookmarkFill,
+  RiEyeOffLine,
 } from "@remixicon/react";
 import { Button, ButtonLink } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { SearchField } from "@/components/base/search-field/search-field";
 import { Skeleton, SkeletonText } from "@/components/base/skeleton/skeleton";
 import { Chip } from "@/components/base/badges/chip";
+import {
+  Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
+} from "@/components/base/modal/modal";
 import { CompatibilityRating } from "@/components/application/compatibility-rating/compatibility-rating";
 import {
   SegmentedControl,
   SegmentedControlItem,
 } from "@/components/base/segmented-control/segmented-control";
-import { jobListingResponseSchema, jobListingSchema, type JobListing } from "@/lib/validations/jobListing";
-import type { RegionScope } from "@/lib/validations/job";
+import { jobListingResponseSchema, jobListingSchema } from "@/lib/validations/jobListing";
 import type { ProfilePreferencesInput } from "@/lib/validations/profile";
 import { getJobFreshness, POPULAR_TECH_STACK_FILTERS } from "@/services/jobs/techStackExtractor";
+import { expandLocationSearchTerms, isGlobalRemoteLocationTag } from "@/services/jobs/locationFilter";
+import {
+  detectDirectAtsFromUrl,
+  extractCompanyOneLiner,
+  formatCleanLocation,
+} from "@/services/jobs/jobPresentationCleaner";
+import {
+  extractResumeKeywords,
+  interleaveAndRankFeed,
+  scoreExternalJobFit,
+} from "@/services/jobs/supplementalMatchScorer";
 import { PreferencesDrawer } from "./PreferencesDrawer";
+import { ImportExternalJobModal } from "./ImportExternalJobModal";
+import { LocationTagSelector } from "./LocationTagSelector";
+import {
+  JobDetailDrawer,
+  formatSalaryRange,
+  type DrawerJobItem,
+} from "./JobDetailDrawer";
 import { cx } from "@/utils/cx";
 import { z } from "zod";
 
 const panel = "rounded-3xl border border-border-button-default bg-background-primary-default p-5 sm:p-6";
-type FeedItem = JobListing & { publicSlug?: string; sourceName?: string };
+type FeedItem = DrawerJobItem & {
+  companyLogo?: string | null;
+  companySummary?: string | null;
+};
+
+function EmployerAvatar({ company, logo }: { company: string; logo?: string | null }) {
+  const [imgFailed, setImgFailed] = useState(false);
+  const initial = (company.trim().charAt(0) || "?").toUpperCase();
+
+  if (logo && !imgFailed) {
+    return (
+      <img
+        src={logo}
+        alt={`${company} logo`}
+        loading="lazy"
+        onError={() => setImgFailed(true)}
+        className="size-7 shrink-0 rounded-lg border border-border-button-default bg-background-primary-default object-contain p-0.5"
+      />
+    );
+  }
+
+  return (
+    <span
+      aria-hidden="true"
+      className="flex size-7 shrink-0 items-center justify-center rounded-lg border border-border-button-default bg-background-secondary-default text-caption-1-semibold text-text-secondary"
+    >
+      {initial}
+    </span>
+  );
+}
 type FeedState =
   | { status: "loading" }
   | { status: "error"; message: string }
@@ -42,6 +99,7 @@ const freehireResponseSchema = z.object({
   totalAvailable: z.number().int().nonnegative(),
   items: z.array(
     jobListingSchema.extend({
+      description: z.string().optional(),
       publicSlug: z.string(),
       sourceName: z.string(),
     })
@@ -68,11 +126,46 @@ const ARRANGEMENT_LABELS: Record<ProfilePreferencesInput["remotePreference"], st
   ONSITE: "On-site",
 };
 
+const YC_COMPANIES = new Set([
+  "resend",
+  "supabase",
+  "posthog",
+  "modal",
+  "replit",
+  "clerk",
+]);
+
+const RECENTLY_FUNDED_COMPANIES = new Set([
+  "linear",
+  "vercel",
+  "cursor",
+  "langchain",
+  "posthog",
+  "resend",
+  "supabase",
+  "modal",
+  "replit",
+  "clerk",
+]);
+
 export function JobFeed() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<"recent" | "personalized">("personalized");
   const [savingSlug, setSavingSlug] = useState<string | null>(null);
+  const [savingExternalId, setSavingExternalId] = useState<string | null>(null);
+  const [bookmarkingId, setBookmarkingId] = useState<string | null>(null);
+  const [hiddenJobIds, setHiddenJobIds] = useState<Set<string>>(() => {
+    if (typeof window === "undefined") return new Set();
+    try {
+      const raw = window.localStorage.getItem("huntdeck:hidden-jobs");
+      const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+      return Array.isArray(parsed) ? new Set(parsed.filter((v): v is string => typeof v === "string")) : new Set();
+    } catch {
+      return new Set();
+    }
+  });
+  const [detailJob, setDetailJob] = useState<FeedItem | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
@@ -82,9 +175,17 @@ export function JobFeed() {
   const [remoteOverride, setRemoteOverride] = useState<ProfilePreferencesInput["remotePreference"] | null>(null);
   const [selectedTitles, setSelectedTitles] = useState<string[]>([]);
   const [selectedStack, setSelectedStack] = useState<string[]>([]);
-  const [regionScope, setRegionScope] = useState<RegionScope>("ANY");
-  const [locationFilter, setLocationFilter] = useState("");
-  const [activeLocationQuery, setActiveLocationQuery] = useState("");
+  const [africaOnly, setAfricaOnly] = useState(false);
+  const [sourceFilter, setSourceFilter] = useState<"all" | "ats" | "startup" | "remote">("all");
+  const [sortBy, setSortBy] = useState<"recommended" | "recent">("recommended");
+  const [filtersModalOpen, setFiltersModalOpen] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [excludedKeywords, setExcludedKeywords] = useState("");
+  const [jobTypeFilter, setJobTypeFilter] = useState<"ALL" | "FULL_TIME" | "CONTRACT" | "INTERNSHIP">("ALL");
+  const [experienceFilter, setExperienceFilter] = useState<"ALL" | "ENTRY" | "MID" | "SENIOR">("ALL");
+  const [minSalaryFilter, setMinSalaryFilter] = useState<number>(0);
+  const [visaOnly, setVisaOnly] = useState(false);
+  const [selectedLocations, setSelectedLocations] = useState<string[]>([]);
 
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [suggestions, setSuggestions] = useState<SuggestionsState>({
@@ -107,6 +208,47 @@ export function JobFeed() {
 
   const preferences = preferencesQuery.data ?? DEFAULT_PREFERENCES;
   const prefsLoaded = preferencesQuery.isSuccess;
+
+  const resumeKeywordsQuery = useQuery({
+    queryKey: ["resume", "primary-keywords"],
+    queryFn: async ({ signal }) => {
+      const res = await fetch("/api/resumes", { signal });
+      if (!res.ok) return [] as string[];
+      const data = (await res.json()) as { resume?: { parsedData?: unknown } | null };
+      return extractResumeKeywords(data.resume?.parsedData);
+    },
+    staleTime: 5 * 60_000,
+  });
+
+  const resumeKeywords = useMemo(
+    () => resumeKeywordsQuery.data ?? [],
+    [resumeKeywordsQuery.data]
+  );
+
+  const pipelineAppsQuery = useQuery({
+    queryKey: ["applications", "stages"],
+    queryFn: async ({ signal }) => {
+      const res = await fetch("/api/applications", { signal });
+      if (!res.ok) return [] as Array<{ jobId?: string; company: string; role: string; stage: string }>;
+      const data = (await res.json()) as {
+        applications?: Array<{ jobId?: string; company: string; role: string; stage: string }>;
+      };
+      return Array.isArray(data.applications) ? data.applications : [];
+    },
+    staleTime: 60_000,
+  });
+
+  const crmStageByJobKey = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const app of pipelineAppsQuery.data ?? []) {
+      if (app.jobId) map.set(`id:${app.jobId}`, app.stage);
+      map.set(
+        `title:${app.company.trim().toLowerCase()}::${app.role.trim().toLowerCase()}`,
+        app.stage
+      );
+    }
+    return map;
+  }, [pipelineAppsQuery.data]);
 
   useEffect(() => {
     if (!suggestionsOpen) return;
@@ -162,23 +304,39 @@ export function JobFeed() {
       query,
       selectedTitles,
       selectedStack,
-      regionScope,
       remoteOverride,
-      activeLocationQuery,
+      selectedLocations.join(","),
+      excludedKeywords,
+      jobTypeFilter,
+      experienceFilter,
+      minSalaryFilter,
+      visaOnly,
+      sortBy,
       page,
-      preferences.targetTitles[0] ?? "",
+      preferences.targetTitles.join(","),
       preferences.remotePreference,
+      preferences.minSalary ?? 0,
+      preferences.preferredLocations.join(","),
     ],
     queryFn: async ({ signal }) => {
+      const excludedTags = excludedKeywords
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
       const params = new URLSearchParams({
         limit: "20",
         page: String(page),
         ...(query ? { search: query } : {}),
         ...(selectedTitles.length > 0 ? { titles: selectedTitles.join(",") } : {}),
         ...(selectedStack.length > 0 ? { stack: selectedStack.join(",") } : {}),
-        ...(regionScope !== "ANY" ? { regionScope } : {}),
         ...(remoteOverride ? { remoteType: remoteOverride } : {}),
-        ...(activeLocationQuery ? { location: activeLocationQuery } : {}),
+        ...(selectedLocations.length > 0 ? { locations: selectedLocations.join(",") } : {}),
+        ...(excludedTags.length > 0 ? { excludedKeywords: excludedTags.join(",") } : {}),
+        ...(jobTypeFilter !== "ALL" ? { jobType: jobTypeFilter } : {}),
+        ...(experienceFilter !== "ALL" ? { experience: experienceFilter } : {}),
+        ...(minSalaryFilter > 0 ? { minSalary: String(minSalaryFilter) } : {}),
+        ...(visaOnly ? { visaOnly: "true" } : {}),
+        ...(sortBy === "recent" ? { sort: "recent" } : {}),
       });
 
       const response = await fetch(
@@ -194,27 +352,35 @@ export function JobFeed() {
       }
       const localData = jobListingResponseSchema.parse(await response.json());
 
-      const shouldExpandCatalog =
-        page === 1 &&
-        (localData.items.length < 12 || Boolean(query || activeLocationQuery || selectedTitles.length > 0));
+      return {
+        items: localData.items as FeedItem[],
+        total: localData.pagination.total,
+        personalization: localData.personalization,
+      };
+    },
+    staleTime: 2 * 60_000,
+    placeholderData: keepPreviousData,
+  });
 
-      if (!shouldExpandCatalog) {
-        return {
-          items: localData.items as FeedItem[],
-          total: localData.pagination.total,
-          personalization: localData.personalization,
-          expandedCount: undefined as number | undefined,
-        };
-      }
-
+  const supplementalQuery = useQuery({
+    queryKey: [
+      "jobs",
+      "supplemental",
+      query,
+      selectedTitles.join(","),
+      selectedStack.join(","),
+      selectedLocations.join(","),
+      remoteOverride,
+      preferences.remotePreference,
+      preferences.targetTitles[0] ?? "",
+    ],
+    queryFn: async ({ signal }) => {
       const baseQuery =
         query ||
         selectedTitles.join(" OR ") ||
         preferences.targetTitles[0] ||
         "Software Engineer";
-      const locationTerm =
-        activeLocationQuery ||
-        (regionScope === "US" ? "United States" : regionScope === "EMEA" ? "Europe" : "");
+      const locationTerm = selectedLocations.join(" OR ");
       const combinedQuery = [baseQuery, locationTerm, selectedStack.join(" ")]
         .filter(Boolean)
         .join(" ")
@@ -229,64 +395,266 @@ export function JobFeed() {
         ...(effectiveWork !== "ANY" ? { workMode: effectiveWork } : {}),
       });
 
-      try {
-        const fhRes = await fetch(`/api/jobs/freehire?${fhParams}`, { signal });
-        if (!fhRes.ok) {
-          return {
-            items: localData.items as FeedItem[],
-            total: localData.pagination.total,
-            personalization: localData.personalization,
-            expandedCount: undefined as number | undefined,
-          };
-        }
-        const fhData = freehireResponseSchema.parse(await fhRes.json());
-        const existingKeys = new Set(
-          localData.items.map(
-            (item) => `${item.company.trim().toLowerCase()}::${item.title.trim().toLowerCase()}`
-          )
-        );
-        const supplemental = fhData.items.filter((item) => {
-          const k = `${item.company.trim().toLowerCase()}::${item.title.trim().toLowerCase()}`;
-          if (existingKeys.has(k)) return false;
-          existingKeys.add(k);
-          return true;
-        });
+      const remoteQuery = query ? `&q=${encodeURIComponent(query)}` : "";
+      const globalLoc = selectedLocations[0] ? `&location=${encodeURIComponent(selectedLocations[0])}` : "";
+      const [
+        fhSettled,
+        himalayasSettled,
+        jobicySettled,
+        arbeitnowSettled,
+        remotiveSettled,
+        globalSettled,
+        hnSettled,
+      ] = await Promise.allSettled([
+        fetch(`/api/jobs/freehire?${fhParams}`, { signal }),
+        fetch(`/api/jobs/remote-feeds?provider=himalayas&limit=8${remoteQuery}`, { signal }),
+        fetch(`/api/jobs/remote-feeds?provider=jobicy&limit=8${remoteQuery}`, { signal }),
+        fetch(`/api/jobs/remote-feeds?provider=arbeitnow&limit=8${remoteQuery}${globalLoc.replace("&location=", "&geo=")}`, { signal }),
+        fetch(`/api/jobs/remote-feeds?provider=remotive&limit=8${remoteQuery}`, { signal }),
+        fetch(`/api/jobs/global-search?limit=8${remoteQuery}${globalLoc}`, { signal }),
+        fetch(`/api/jobs/hacker-news?limit=10${query ? `&search=${encodeURIComponent(query)}` : ""}`, { signal }),
+      ]);
 
-        return {
-          items: [...localData.items, ...supplemental] as FeedItem[],
-          total: localData.pagination.total + supplemental.length,
-          personalization: localData.personalization,
-          expandedCount: supplemental.length > 0 ? supplemental.length : undefined,
-        };
-      } catch {
-        return {
-          items: localData.items as FeedItem[],
-          total: localData.pagination.total,
-          personalization: localData.personalization,
-          expandedCount: undefined as number | undefined,
-        };
+      const seen = new Set<string>();
+      const supplemental: FeedItem[] = [];
+      const pushUnique = (candidates: FeedItem[]) => {
+        for (const item of candidates) {
+          const k = `${item.company.trim().toLowerCase()}::${item.title.trim().toLowerCase()}`;
+          if (seen.has(k)) continue;
+          seen.add(k);
+          supplemental.push(item);
+        }
+      };
+
+      if (fhSettled.status === "fulfilled" && fhSettled.value.ok) {
+        const fhData = freehireResponseSchema.safeParse(await fhSettled.value.json().catch(() => null));
+        if (fhData.success) pushUnique(fhData.data.items);
       }
+
+      for (const [remoteSettled, label] of [
+        [himalayasSettled, "Remote Worldwide"],
+        [jobicySettled, "Remote Worldwide"],
+        [arbeitnowSettled, "International & EU"],
+        [remotiveSettled, "Remote & Non-Tech"],
+        [globalSettled, "Global Search"],
+      ] as const) {
+        if (remoteSettled.status === "fulfilled" && remoteSettled.value.ok) {
+          const raw = (await remoteSettled.value.json().catch(() => null)) as {
+            items?: Array<{
+              externalJobId?: string;
+              title: string;
+              company: string;
+              companyLogo?: string | null;
+              description: string;
+              location: string | null;
+              salaryMin?: number | null;
+              salaryMax?: number | null;
+              remoteType: "REMOTE_ONLY" | "HYBRID" | "ONSITE" | "ANY";
+              applicationUrl: string;
+              postedAt: string;
+              techStack?: string[];
+            }>;
+          } | null;
+          if (raw?.items) {
+            pushUnique(
+              raw.items.map((item, idx) => ({
+                id: item.externalJobId || `${label.toLowerCase().replace(/\s+/g, "-")}-${idx}-${item.company}`,
+                title: item.title,
+                company: item.company,
+                companyLogo: item.companyLogo ?? null,
+                companySummary: extractCompanyOneLiner(item.company, item.description),
+                description: item.description,
+                location: formatCleanLocation(item.location) ?? item.location,
+                salaryMin: item.salaryMin ?? null,
+                salaryMax: item.salaryMax ?? null,
+                remoteType: item.remoteType,
+                atsPlatform: detectDirectAtsFromUrl(item.applicationUrl),
+                applicationUrl: item.applicationUrl,
+                postedAt: item.postedAt,
+                techStack: item.techStack,
+                sourceName: label,
+                isExternalFeed: true,
+              }))
+            );
+          }
+        }
+      }
+
+      if (hnSettled.status === "fulfilled" && hnSettled.value.ok) {
+        const hnRaw = (await hnSettled.value.json().catch(() => null)) as {
+          jobs?: Array<{
+            id?: string;
+            externalJobId?: string;
+            title: string;
+            company: string;
+            description: string;
+            location: string | null;
+            remoteType: "REMOTE_ONLY" | "HYBRID" | "ONSITE" | "ANY";
+            applicationUrl: string;
+            postedAt?: string;
+          }>;
+        } | null;
+        if (hnRaw?.jobs) {
+          pushUnique(
+            hnRaw.jobs.slice(0, 10).map((item, idx) => ({
+              id: item.externalJobId ?? item.id ?? `hn-${idx}-${item.company}`,
+              title: item.title,
+              company: item.company,
+              companySummary: extractCompanyOneLiner(item.company, item.description),
+              description: item.description,
+              location: formatCleanLocation(item.location) ?? item.location,
+              salaryMin: null,
+              salaryMax: null,
+              remoteType: item.remoteType,
+              atsPlatform: "OTHER",
+              applicationUrl: item.applicationUrl,
+              postedAt: item.postedAt ?? new Date().toISOString(),
+              sourceName: "Startup Hiring · Direct Contact",
+              isExternalFeed: true,
+            }))
+          );
+        }
+      }
+
+      return supplemental;
     },
-    staleTime: 2 * 60_000,
+    staleTime: 5 * 60_000,
     placeholderData: keepPreviousData,
   });
+
+  const visibleItems = useMemo(() => {
+    if (!feedQuery.data) return [];
+    const localItems = feedQuery.data.items;
+    const localKeys = new Set(
+      localItems.map(
+        (item) => `${item.company.trim().toLowerCase()}::${item.title.trim().toLowerCase()}`
+      )
+    );
+    const supplementalItems = (supplementalQuery.data ?? []).filter(
+      (item) => !localKeys.has(`${item.company.trim().toLowerCase()}::${item.title.trim().toLowerCase()}`)
+    );
+    const allMerged = [...localItems, ...supplementalItems];
+
+    const excludedList = excludedKeywords
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+
+    const expandedLocations = expandLocationSearchTerms(selectedLocations).map((t) => t.toLowerCase());
+    const hasGlobalLocationTag = selectedLocations.some(isGlobalRemoteLocationTag);
+
+    const filtered = allMerged.filter((item) => {
+      if (hiddenJobIds.has(item.id)) return false;
+      const textBlob = `${item.title} ${item.company} ${item.location ?? ""} ${(item.techStack ?? []).join(" ")}`.toLowerCase();
+
+      if (expandedLocations.length > 0) {
+        const locText = `${item.location ?? ""} ${item.title}`.toLowerCase();
+        const matchesLoc =
+          expandedLocations.some((term) => locText.includes(term)) ||
+          (hasGlobalLocationTag && (item.remoteType === "REMOTE_ONLY" || item.sourceName === "Remote Worldwide"));
+        if (!matchesLoc) return false;
+      }
+
+      if (excludedList.some((kw) => textBlob.includes(kw))) {
+        return false;
+      }
+      if (africaOnly && !/\b(africa|nigeria|lagos|kenya|nairobi|ghana|south africa|egypt|worldwide|anywhere|global)\b/i.test(textBlob)) {
+        return false;
+      }
+      if (jobTypeFilter === "INTERNSHIP" && !/\b(intern|internship)\b/i.test(item.title)) {
+        return false;
+      }
+      if (jobTypeFilter === "CONTRACT" && !/\b(contract|freelance|part[- ]time)\b/i.test(textBlob)) {
+        return false;
+      }
+      if (jobTypeFilter === "FULL_TIME" && /\b(intern|internship|contract|freelance)\b/i.test(item.title)) {
+        return false;
+      }
+      if (experienceFilter === "ENTRY" && /\b(senior|staff|principal|lead|director|vp|manager)\b/i.test(item.title)) {
+        return false;
+      }
+      if (experienceFilter === "SENIOR" && !/\b(senior|staff|principal|lead|architect)\b/i.test(item.title)) {
+        return false;
+      }
+      if (minSalaryFilter > 0 && item.salaryMax != null && item.salaryMax < minSalaryFilter) {
+        return false;
+      }
+      if (visaOnly && !/\b(visa|sponsor|relocation)\b/i.test(textBlob)) {
+        return false;
+      }
+
+      if (sourceFilter === "all") return true;
+      if (sourceFilter === "startup") {
+        return (
+          item.sourceName?.includes("Startup") ||
+          item.sourceName?.includes("Direct Contact") ||
+          YC_COMPANIES.has(item.company.trim().toLowerCase()) ||
+          RECENTLY_FUNDED_COMPANIES.has(item.company.trim().toLowerCase()) ||
+          /\b(yc|y combinator|seed|series [a-c]|startup)\b/i.test(`${item.title} ${item.company}`)
+        );
+      }
+      if (sourceFilter === "remote") {
+        return item.sourceName === "Remote Worldwide" || item.remoteType === "REMOTE_ONLY";
+      }
+      return !item.sourceName || item.sourceName === "Freehire";
+    });
+
+    const scoredFiltered = filtered.map((item) => {
+      if (item.semanticSimilarity != null) return item;
+      const fit = scoreExternalJobFit(item, {
+        resumeKeywords,
+        targetTitles: preferences.targetTitles,
+        preferredRemote: remoteOverride ?? preferences.remotePreference,
+      });
+      return {
+        ...item,
+        semanticSimilarity: fit.score,
+        matchesTargetRole: item.matchesTargetRole ?? fit.matchesTargetRole,
+      };
+    });
+
+    if (sortBy === "recent") {
+      return [...scoredFiltered].sort(
+        (a, b) => new Date(b.postedAt).getTime() - new Date(a.postedAt).getTime(),
+      );
+    }
+
+    return interleaveAndRankFeed(scoredFiltered);
+  }, [
+    feedQuery.data,
+    sourceFilter,
+    sortBy,
+    excludedKeywords,
+    jobTypeFilter,
+    experienceFilter,
+    minSalaryFilter,
+    visaOnly,
+    africaOnly,
+    selectedLocations,
+    supplementalQuery.data,
+    resumeKeywords,
+    preferences.targetTitles,
+    preferences.remotePreference,
+    remoteOverride,
+    hiddenJobIds,
+  ]);
 
   const state: FeedState = feedQuery.isPending
     ? { status: "loading" }
     : feedQuery.isError
-    ? {
+      ? {
         status: "error",
         message:
           feedQuery.error instanceof Error && !(feedQuery.error instanceof z.ZodError)
             ? feedQuery.error.message
             : "Job listings could not be loaded. Please retry.",
       }
-    : {
+      : {
         status: "ready",
-        items: feedQuery.data.items,
-        total: feedQuery.data.total,
+        items: visibleItems,
+        total: visibleItems.length,
         personalization: feedQuery.data.personalization,
-        expandedCount: feedQuery.data.expandedCount,
+        expandedCount: (supplementalQuery.data?.length ?? 0) > 0 ? supplementalQuery.data?.length : undefined,
       };
 
   const refresh = () => {
@@ -315,6 +683,134 @@ export function JobFeed() {
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : "Could not import posting.");
       setSavingSlug(null);
+    }
+  };
+
+  const saveAndTailorExternalJob = async (job: FeedItem) => {
+    setSavingExternalId(job.id);
+    setSaveError(null);
+    try {
+      const rawDesc = (job.description ?? "").trim();
+      const description =
+        rawDesc.length >= 30
+          ? rawDesc
+          : `${job.title} at ${job.company}. ${rawDesc} Source: ${job.sourceName ?? "External job feed"}.`.trim();
+
+      const validUrl =
+        job.applicationUrl.startsWith("http://") || job.applicationUrl.startsWith("https://")
+          ? job.applicationUrl
+          : "";
+
+      const response = await fetch("/api/jobs/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "import",
+          url: validUrl,
+          title: job.title,
+          company: job.company,
+          location: job.location ?? "",
+          remoteType: job.remoteType,
+          description,
+        }),
+        signal: AbortSignal.timeout(30000),
+      });
+      if (!response.ok) {
+        const err = (await response.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(err?.error ?? "Could not import posting for tailoring.");
+      }
+      const data = z.object({ jobId: z.string().min(1) }).parse(await response.json());
+      void queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      router.push(`/dashboard/tailor/${encodeURIComponent(data.jobId)}`);
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "Could not import posting.");
+      setSavingExternalId(null);
+    }
+  };
+
+  const hideJob = (jobId: string) => {
+    setHiddenJobIds((prev) => {
+      const next = new Set(prev);
+      next.add(jobId);
+      try {
+        window.localStorage.setItem("huntdeck:hidden-jobs", JSON.stringify([...next]));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
+  };
+
+  const unhideAllJobs = () => {
+    setHiddenJobIds(new Set());
+    try {
+      window.localStorage.removeItem("huntdeck:hidden-jobs");
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const bookmarkJob = async (job: FeedItem) => {
+    setBookmarkingId(job.id);
+    setSaveError(null);
+    try {
+      let resolvedJobId = job.id;
+      if (job.publicSlug) {
+        const res = await fetch("/api/jobs/freehire/save", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ publicSlug: job.publicSlug }),
+        });
+        if (!res.ok) throw new Error("Could not save job.");
+        const data = (await res.json()) as { jobId: string };
+        resolvedJobId = data.jobId;
+      } else if (job.isExternalFeed) {
+        const rawDesc = (job.description ?? "").trim();
+        const description =
+          rawDesc.length >= 30
+            ? rawDesc
+            : `${job.title} at ${job.company}. ${rawDesc} Source: ${job.sourceName ?? "External job feed"}.`.trim();
+        const validUrl =
+          job.applicationUrl.startsWith("http://") || job.applicationUrl.startsWith("https://")
+            ? job.applicationUrl
+            : "";
+        const res = await fetch("/api/jobs/import", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "import",
+            url: validUrl,
+            title: job.title,
+            company: job.company,
+            location: job.location ?? "",
+            remoteType: job.remoteType,
+            description,
+          }),
+        });
+        if (!res.ok) throw new Error("Could not save job.");
+        const data = (await res.json()) as { jobId: string };
+        resolvedJobId = data.jobId;
+      }
+
+      const appRes = await fetch("/api/applications", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jobId: resolvedJobId,
+          company: job.company,
+          role: job.title,
+          location: job.location ?? "Remote",
+          stage: "saved",
+          portalUrl: job.applicationUrl,
+        }),
+      });
+      if (!appRes.ok) throw new Error("Could not bookmark job in CRM.");
+      void queryClient.invalidateQueries({ queryKey: ["applications"] });
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "Could not bookmark job.");
+    } finally {
+      setBookmarkingId(null);
     }
   };
 
@@ -395,11 +891,49 @@ export function JobFeed() {
         <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="secondary"
+            leadingIcon={RiFilter3Line}
+            className="min-h-11"
+            onClick={() => setFiltersModalOpen(true)}
+          >
+            {(() => {
+              const count =
+                (excludedKeywords.trim() ? 1 : 0) +
+                (jobTypeFilter !== "ALL" ? 1 : 0) +
+                (experienceFilter !== "ALL" ? 1 : 0) +
+                (minSalaryFilter > 0 ? 1 : 0) +
+                (visaOnly ? 1 : 0) +
+                (africaOnly ? 1 : 0);
+              return count > 0 ? `Filters · ${count}` : "Filters";
+            })()}
+          </Button>
+          <Button
+            variant="secondary"
             leadingIcon={RiEqualizerLine}
             className="min-h-11"
             onClick={() => setDrawerOpen(true)}
           >
-            Edit preferences
+            {[
+              "Preferences",
+              preferences.remotePreference !== "ANY"
+                ? ARRANGEMENT_LABELS[preferences.remotePreference]
+                : null,
+              preferences.minSalary && preferences.minSalary > 0
+                ? `$${Math.round(preferences.minSalary / 1000)}k+`
+                : null,
+              preferences.targetTitles.length > 0
+                ? `${preferences.targetTitles.length} ${preferences.targetTitles.length === 1 ? "role" : "roles"}`
+                : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </Button>
+          <Button
+            variant="secondary"
+            leadingIcon={RiAddLine}
+            className="min-h-11"
+            onClick={() => setImportModalOpen(true)}
+          >
+            Import job
           </Button>
           <Button
             variant="secondary"
@@ -420,7 +954,6 @@ export function JobFeed() {
             setSuggestionsOpen(false);
             setPage(1);
             setQuery(search.trim());
-            setActiveLocationQuery(locationFilter.trim());
           }}
         >
           <div ref={searchBoxRef} className="relative">
@@ -515,19 +1048,18 @@ export function JobFeed() {
             )}
           </div>
 
-          <Input
-            label="Filter by location"
-            placeholder="e.g. Remote, London, US"
-            value={locationFilter}
-            onChange={setLocationFilter}
-            fieldClassName="min-h-11"
-            maxLength={120}
+          <LocationTagSelector
+            selectedLocations={selectedLocations}
+            onChange={(next) => {
+              setSelectedLocations(next);
+              setPage(1);
+            }}
           />
           <div className="flex items-end gap-2">
             <Button type="submit" className="min-h-11">
               Apply filters
             </Button>
-            {(query || selectedTitles.length > 0 || selectedStack.length > 0 || regionScope !== "ANY" || activeLocationQuery || remoteOverride) && (
+            {(query || selectedTitles.length > 0 || selectedStack.length > 0 || selectedLocations.length > 0 || remoteOverride) && (
               <Button
                 type="button"
                 variant="secondary"
@@ -537,9 +1069,7 @@ export function JobFeed() {
                   setQuery("");
                   setSelectedTitles([]);
                   setSelectedStack([]);
-                  setRegionScope("ANY");
-                  setLocationFilter("");
-                  setActiveLocationQuery("");
+                  setSelectedLocations([]);
                   setRemoteOverride(null);
                   setPage(1);
                 }}
@@ -640,22 +1170,39 @@ export function JobFeed() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-caption-1-semibold text-text-secondary">Region:</span>
+            <span className="text-caption-1-semibold text-text-secondary">Source:</span>
             <SegmentedControl
-              aria-label="Filter by remote region eligibility"
-              selectedKeys={[regionScope]}
+              aria-label="Filter by job source"
+              selectedKeys={[sourceFilter]}
               onSelectionChange={(keys) => {
-                const selected = [...keys][0] as RegionScope | undefined;
+                const selected = [...keys][0] as "all" | "ats" | "startup" | "remote" | undefined;
                 if (selected) {
                   setPage(1);
-                  setRegionScope(selected);
+                  setSourceFilter(selected);
                 }
               }}
             >
-              <SegmentedControlItem id="ANY" className="min-h-9">Any region</SegmentedControlItem>
-              <SegmentedControlItem id="WORLDWIDE" className="min-h-9">Worldwide</SegmentedControlItem>
-              <SegmentedControlItem id="US" className="min-h-9">US</SegmentedControlItem>
-              <SegmentedControlItem id="EMEA" className="min-h-9">EMEA / Europe</SegmentedControlItem>
+              <SegmentedControlItem id="all" className="min-h-9">All</SegmentedControlItem>
+              <SegmentedControlItem id="ats" className="min-h-9">Verified ATS</SegmentedControlItem>
+              <SegmentedControlItem id="startup" className="min-h-9">Startup Hiring</SegmentedControlItem>
+              <SegmentedControlItem id="remote" className="min-h-9">Remote Feeds</SegmentedControlItem>
+            </SegmentedControl>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-caption-1-semibold text-text-secondary">Sort:</span>
+            <SegmentedControl
+              aria-label="Sort jobs"
+              selectedKeys={[sortBy]}
+              onSelectionChange={(keys) => {
+                const selected = [...keys][0] as "recommended" | "recent" | undefined;
+                if (selected) {
+                  setSortBy(selected);
+                }
+              }}
+            >
+              <SegmentedControlItem id="recommended" className="min-h-9">Recommended</SegmentedControlItem>
+              <SegmentedControlItem id="recent" className="min-h-9">Most Recent</SegmentedControlItem>
             </SegmentedControl>
           </div>
 
@@ -760,32 +1307,106 @@ export function JobFeed() {
                 <ButtonLink href="/dashboard/resume" variant="secondary" className="min-h-11">
                   Review profile
                 </ButtonLink>
+                <Button
+                  variant="secondary"
+                  leadingIcon={RiAddLine}
+                  className="min-h-11"
+                  onClick={() => setImportModalOpen(true)}
+                >
+                  Import external job
+                </Button>
               </div>
             </div>
           ) : (
             <div className="grid gap-3 sm:grid-cols-2">
               {state.items.map((job) => {
                 const freshness = getJobFreshness(job.postedAt);
+                const crmStage =
+                  crmStageByJobKey.get(`id:${job.id}`) ??
+                  crmStageByJobKey.get(
+                    `title:${job.company.trim().toLowerCase()}::${job.title.trim().toLowerCase()}`
+                  );
                 return (
                   <article key={job.id} className={panel}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-body-2-regular text-text-secondary">
-                        {job.company} · {job.atsPlatform}
-                      </p>
+                      <div className="flex min-w-0 items-center gap-2">
+                        <EmployerAvatar company={job.company} logo={job.companyLogo} />
+                        <p className="truncate text-body-2-regular text-text-secondary">
+                          {job.company} · {job.atsPlatform}
+                        </p>
+                      </div>
                       <div className="flex flex-wrap items-center gap-1.5">
+                        {crmStage && (
+                          <Chip
+                            variant="caption"
+                            color={crmStage === "applied" || crmStage === "offer" ? "lime" : "blue"}
+                          >
+                            {
+                              {
+                                saved: "In CRM · Saved",
+                                tailored: "In CRM · Tailored",
+                                applied: "Applied",
+                                interviewing: "Interviewing",
+                                offer: "Offer",
+                              }[crmStage] ?? `In CRM · ${crmStage}`
+                            }
+                          </Chip>
+                        )}
                         {freshness && (
                           <Chip variant="caption" color={freshness.isHighlight ? "lime" : "soft"}>
                             {freshness.label}
                           </Chip>
                         )}
-                        {(job.atsPlatform === "ASHBY" || job.atsPlatform === "GREENHOUSE" || job.atsPlatform === "LEVER" || job.atsPlatform === "WORKDAY") && (
+                        {YC_COMPANIES.has(job.company.trim().toLowerCase()) && (
+                          <Chip variant="caption" color="yellow">
+                            YC Funded
+                          </Chip>
+                        )}
+                        {RECENTLY_FUNDED_COMPANIES.has(job.company.trim().toLowerCase()) && (
+                          <Chip variant="caption" color="blue">
+                            Recently Funded
+                          </Chip>
+                        )}
+                        {job.applicationUrl.startsWith("mailto:") && (
+                          <Chip variant="caption" color="lime">
+                            Direct Contact
+                          </Chip>
+                        )}
+                        {job.sourceName && (
+                          <Chip
+                            variant="caption"
+                            color={
+                              job.sourceName.includes("Startup")
+                                ? "lime"
+                                : job.sourceName === "Remote Worldwide"
+                                  ? "blue"
+                                  : "soft"
+                            }
+                          >
+                            {job.sourceName}
+                          </Chip>
+                        )}
+                        {(job.atsPlatform === "ASHBY" || job.atsPlatform === "GREENHOUSE" || job.atsPlatform === "LEVER" || job.atsPlatform === "WORKDAY" || job.atsPlatform === "WORKABLE" || job.atsPlatform === "SMARTRECRUITERS" || job.atsPlatform === "RECRUITEE") && !job.sourceName && (
                           <Chip variant="caption" color="soft">
                             Direct ATS
                           </Chip>
                         )}
                       </div>
                     </div>
-                    <h2 className="mt-2 break-words text-title-3-semibold">{job.title}</h2>
+                    <h2 className="mt-2 break-words text-title-3-semibold">
+                      <button
+                        type="button"
+                        onClick={() => setDetailJob(job)}
+                        className="text-start transition-colors hover:text-text-secondary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                      >
+                        {job.title}
+                      </button>
+                    </h2>
+                    {job.companySummary && (
+                      <p className="mt-1 line-clamp-2 text-body-2-regular text-text-secondary">
+                        {job.companySummary}
+                      </p>
+                    )}
                     <div className="mt-3 flex flex-wrap gap-1.5">
                       {job.matchesTargetRole !== undefined && (
                         <Chip variant="caption" color="soft">
@@ -818,20 +1439,53 @@ export function JobFeed() {
                           ANY: "Arrangement not specified",
                         }[job.remoteType]
                       }
+                      {(() => {
+                        const salary = formatSalaryRange(job.salaryMin, job.salaryMax);
+                        return salary ? ` · ${salary}` : "";
+                      })()}
                     </p>
                     <CompatibilityRating
                       score={job.semanticSimilarity}
-                      label="Resume similarity"
+                      label={job.isExternalFeed || job.publicSlug ? "Profile match" : "Resume similarity"}
                       unrankedLabel={job.publicSlug ? "Live catalog match" : "Not ranked"}
                       unrankedExplanation={
                         job.publicSlug
                           ? "Live ATS catalog listing. Save & tailor to score against your primary resume."
                           : "Requires a compatible primary resume embedding to rank similarity."
                       }
-                      explanation="Vector cosine similarity between your primary resume and this posting, boosted for selected target roles. Not a qualification or hiring probability score."
+                      explanation={
+                        job.isExternalFeed || job.publicSlug
+                          ? "Estimated match from your primary resume skills, target roles, and work arrangement."
+                          : "Vector cosine similarity between your primary resume and this posting, boosted for selected target roles. Not a qualification or hiring probability score."
+                      }
                       className="mt-4"
                     />
                     <div className="mt-5 flex flex-wrap gap-2">
+                      <Button
+                        variant="secondary"
+                        className="min-h-11"
+                        onClick={() => setDetailJob(job)}
+                      >
+                        Quick view
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        leadingIcon={crmStage ? RiBookmarkFill : RiBookmarkLine}
+                        className="min-h-11"
+                        disabled={Boolean(crmStage) || bookmarkingId === job.id}
+                        onClick={() => void bookmarkJob(job)}
+                      >
+                        {crmStage ? "Saved" : bookmarkingId === job.id ? "Saving…" : "Save"}
+                      </Button>
+                      <Button
+                        iconOnly
+                        variant="ghost"
+                        leadingIcon={RiEyeOffLine}
+                        aria-label={`Hide ${job.title}`}
+                        title="Hide / report closed"
+                        className="min-h-11 min-w-11"
+                        onClick={() => hideJob(job.id)}
+                      />
                       <ButtonLink
                         href={job.applicationUrl}
                         target="_blank"
@@ -840,7 +1494,8 @@ export function JobFeed() {
                         className="min-h-11"
                         trailingIcon={RiExternalLinkLine}
                       >
-                        View posting<span className="sr-only"> (opens in a new tab)</span>
+                        {job.applicationUrl.startsWith("mailto:") ? "Email Founder" : "View posting"}
+                        <span className="sr-only"> (opens in a new tab)</span>
                       </ButtonLink>
                       {job.publicSlug ? (
                         <Button
@@ -849,15 +1504,24 @@ export function JobFeed() {
                           disabled={savingSlug === job.publicSlug}
                           onClick={() => void saveAndTailorJob(job.publicSlug!)}
                         >
-                          {savingSlug === job.publicSlug ? "Preparing workspace…" : "Save & Tailor Resume"}
+                          {savingSlug === job.publicSlug ? "Preparing workspace…" : "Tailor resume"}
+                        </Button>
+                      ) : job.isExternalFeed ? (
+                        <Button
+                          variant="primary"
+                          className="min-h-11"
+                          disabled={savingExternalId === job.id}
+                          onClick={() => void saveAndTailorExternalJob(job)}
+                        >
+                          {savingExternalId === job.id ? "Preparing workspace…" : "Tailor resume"}
                         </Button>
                       ) : (
                         <ButtonLink
                           href={`/dashboard/tailor/${encodeURIComponent(job.id)}`}
-                          variant="ghost"
+                          variant="primary"
                           className="min-h-11"
                         >
-                          Open tailoring workspace
+                          Tailor resume
                         </ButtonLink>
                       )}
                     </div>
@@ -869,6 +1533,18 @@ export function JobFeed() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-body-2-regular text-text-tertiary">
               {state.total.toLocaleString()} listings · Page {page}
+              {hiddenJobIds.size > 0 && (
+                <>
+                  {" · "}
+                  <button
+                    type="button"
+                    onClick={unhideAllJobs}
+                    className="font-semibold text-text-secondary underline hover:text-text-primary"
+                  >
+                    {hiddenJobIds.size} hidden (Show)
+                  </button>
+                </>
+              )}
             </p>
             <div className="flex gap-2">
               <Button
@@ -907,6 +1583,177 @@ export function JobFeed() {
           void queryClient.invalidateQueries({ queryKey: ["jobs"] });
         }}
       />
+
+      <ImportExternalJobModal
+        isOpen={importModalOpen}
+        onOpenChange={setImportModalOpen}
+      />
+
+      <JobDetailDrawer
+        job={detailJob}
+        onClose={() => setDetailJob(null)}
+        savingJobId={savingSlug ?? savingExternalId}
+        onTailorFreehire={(slug) => void saveAndTailorJob(slug)}
+        onTailorExternal={(job) => void saveAndTailorExternalJob(job)}
+      />
+
+      <Modal isOpen={filtersModalOpen} onOpenChange={setFiltersModalOpen} size="lg">
+        {({ close }) => (
+          <>
+            <ModalHeader
+              icon={RiFilter3Line}
+              title="All Job Filters"
+              description="Narrow results by excluded keywords, job type, experience level, minimum salary, and region."
+            />
+            <ModalBody className="space-y-5">
+              <div>
+                <label
+                  htmlFor="wf-excluded-keywords"
+                  className="mb-1.5 block text-caption-1-semibold text-text-secondary"
+                >
+                  Excluded keywords (comma-separated)
+                </label>
+                <Input
+                  id="wf-excluded-keywords"
+                  placeholder="e.g. Intern, PHP, Clearance"
+                  value={excludedKeywords}
+                  onChange={(val) => {
+                    setPage(1);
+                    setExcludedKeywords(val);
+                  }}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-caption-1-semibold text-text-secondary">Job type</p>
+                <div className="flex flex-wrap gap-2">
+                  {(
+                    [
+                      ["ALL", "All types"],
+                      ["FULL_TIME", "Full-time"],
+                      ["CONTRACT", "Contract"],
+                      ["INTERNSHIP", "Internship"],
+                    ] as const
+                  ).map(([val, label]) => (
+                    <Button
+                      key={val}
+                      variant={jobTypeFilter === val ? "primary" : "secondary"}
+                      size="small"
+                      className="min-h-11"
+                      onClick={() => {
+                        setPage(1);
+                        setJobTypeFilter(val);
+                      }}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-caption-1-semibold text-text-secondary">Experience level</p>
+                <div className="flex flex-wrap gap-2">
+                  {(
+                    [
+                      ["ALL", "Any level"],
+                      ["ENTRY", "Entry / Junior (0–2 yrs)"],
+                      ["MID", "Mid-level"],
+                      ["SENIOR", "Senior / Staff (5+ yrs)"],
+                    ] as const
+                  ).map(([val, label]) => (
+                    <Button
+                      key={val}
+                      variant={experienceFilter === val ? "primary" : "secondary"}
+                      size="small"
+                      className="min-h-11"
+                      onClick={() => {
+                        setPage(1);
+                        setExperienceFilter(val);
+                      }}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-caption-1-semibold text-text-secondary">Minimum salary (USD)</p>
+                <div className="flex flex-wrap gap-2">
+                  {[
+                    [0, "Any"],
+                    [60000, "$60k+"],
+                    [100000, "$100k+"],
+                    [140000, "$140k+"],
+                  ].map(([val, label]) => (
+                    <Button
+                      key={val}
+                      variant={minSalaryFilter === val ? "primary" : "secondary"}
+                      size="small"
+                      className="min-h-11"
+                      onClick={() => {
+                        setPage(1);
+                        setMinSalaryFilter(Number(val));
+                      }}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-body-2-regular text-text-primary">
+                  <input
+                    type="checkbox"
+                    checked={africaOnly}
+                    onChange={(e) => {
+                      setPage(1);
+                      setAfricaOnly(e.target.checked);
+                    }}
+                    className="size-4 rounded border-border-button-default"
+                  />
+                  <span>Africa-friendly / Global remote roles only</span>
+                </label>
+
+                <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-body-2-regular text-text-primary">
+                  <input
+                    type="checkbox"
+                    checked={visaOnly}
+                    onChange={(e) => {
+                      setPage(1);
+                      setVisaOnly(e.target.checked);
+                    }}
+                    className="size-4 rounded border-border-button-default"
+                  />
+                  <span>Visa sponsorship / relocation mentioned</span>
+                </label>
+              </div>
+            </ModalBody>
+            <ModalFooter>
+              <Button
+                variant="secondary"
+                className="min-h-11"
+                onClick={() => {
+                  setExcludedKeywords("");
+                  setJobTypeFilter("ALL");
+                  setExperienceFilter("ALL");
+                  setMinSalaryFilter(0);
+                  setVisaOnly(false);
+                  setAfricaOnly(false);
+                  setPage(1);
+                }}
+              >
+                Clear filters
+              </Button>
+              <Button variant="primary" className="min-h-11" onClick={close}>
+                Show results
+              </Button>
+            </ModalFooter>
+          </>
+        )}
+      </Modal>
     </div>
   );
 }

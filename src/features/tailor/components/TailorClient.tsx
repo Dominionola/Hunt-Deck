@@ -6,6 +6,7 @@ import {
   RiArrowLeftLine,
   RiBookmarkLine,
   RiCheckLine,
+  RiExternalLinkLine,
   RiKanbanView,
   RiShieldCheckLine,
   RiSparklingLine,
@@ -98,6 +99,7 @@ export function TailorClient({
     wordCount: number;
   } | null>(null);
   const [isGeneratingAi, setIsGeneratingAi] = useState(false);
+  const [editedBullets, setEditedBullets] = useState<Record<string, string>>({});
 
   const [pipelineApp, setPipelineApp] = useState<{ id: string; stage: string } | null>(
     initialPipelineApp
@@ -274,6 +276,9 @@ export function TailorClient({
         toast.success("Application Pack Generated", {
           description: `Tailored bullets and cover letter updated for ${currentJob.company}.`,
         });
+        if (!pipelineApp) {
+          void upsertPipelineStage("tailored", { silent: true });
+        }
       }
     } catch {
       toast.error("AI Tailoring Unavailable", {
@@ -284,7 +289,10 @@ export function TailorClient({
     }
   };
 
-  const handleSaveToPipeline = async () => {
+  const upsertPipelineStage = async (
+    targetStage: "tailored" | "applied",
+    options?: { silent?: boolean }
+  ) => {
     if (!currentJob || !sessionData) return;
     setIsSavingPipeline(true);
     try {
@@ -321,30 +329,63 @@ export function TailorClient({
           workArrangement,
           salary: currentJob.salaryRange,
           fitScore: sessionData.auditReport.overallScore,
-          stage: "tailored",
+          stage: targetStage,
           coverLetterText,
+          tailoredRoles: sessionData.tailoredRoles.map((r) => ({
+            company: r.company,
+            title: r.title,
+            bullets: r.bullets.map((b) => b.rewrittenBullet),
+          })),
           portalUrl: currentJob.applicationUrl,
           source: sourceMap[currentJob.atsPlatform],
           tags: currentJob.mustHaveSkills.slice(0, 4),
-          notes: [`Tailored resume & cover letter saved from ATS Workspace (${new Date().toLocaleDateString()}).`],
+          notes: [
+            targetStage === "applied"
+              ? `Applied via external portal and logged from Tailor Workspace (${new Date().toLocaleDateString()}).`
+              : `Tailored resume & cover letter saved from ATS Workspace (${new Date().toLocaleDateString()}).`,
+          ],
         }),
       });
 
       if (!res.ok) throw new Error("Failed to save to CRM pipeline");
       const data = await res.json();
       if (data.application?.id) {
-        setPipelineApp({ id: data.application.id, stage: data.application.stage || "tailored" });
+        setPipelineApp({
+          id: data.application.id,
+          stage: data.application.stage || targetStage,
+        });
       }
-      toast.success("Saved to CRM Pipeline", {
-        description: `${currentJob.title} at ${currentJob.company} linked under Tailored.`,
-      });
+      if (!options?.silent) {
+        toast.success(
+          targetStage === "applied" ? "Marked as Applied in CRM" : "Saved to CRM Pipeline",
+          {
+            description:
+              targetStage === "applied"
+                ? `${currentJob.title} at ${currentJob.company} moved to Applied.`
+                : `${currentJob.title} at ${currentJob.company} linked under Tailored.`,
+          }
+        );
+      }
     } catch {
-      toast.error("Could not save to CRM Pipeline", {
-        description: "Ensure you are signed in and try again.",
-      });
+      if (!options?.silent) {
+        toast.error("Could not save to CRM Pipeline", {
+          description: "Ensure you are signed in and try again.",
+        });
+      }
     } finally {
       setIsSavingPipeline(false);
     }
+  };
+
+  const handleApplyAndTrack = () => {
+    if (!currentJob) return;
+    if (
+      currentJob.applicationUrl &&
+      /^(https?:\/\/|mailto:)/i.test(currentJob.applicationUrl)
+    ) {
+      window.open(currentJob.applicationUrl, "_blank", "noopener,noreferrer");
+    }
+    void upsertPipelineStage("applied");
   };
 
   if (notFoundRequested || !currentJob || !sessionData) {
@@ -369,15 +410,25 @@ export function TailorClient({
     <div className="mx-auto max-w-screen-2xl space-y-6 p-4 text-text-primary sm:p-6 lg:p-8">
       <header className="flex flex-wrap items-end justify-between gap-4 border-b border-separator-border pb-4">
         <div className="space-y-2">
-          <ButtonLink
-            href="/dashboard/jobs"
-            variant="ghost"
-            size="small"
-            leadingIcon={RiArrowLeftLine}
-            className="min-h-11 -ms-2 w-fit"
-          >
-            Back to Job Discovery
-          </ButtonLink>
+          <div className="flex flex-wrap items-center gap-2">
+            <ButtonLink
+              href="/dashboard/tailor"
+              variant="ghost"
+              size="small"
+              leadingIcon={RiArrowLeftLine}
+              className="min-h-11 -ms-2 w-fit"
+            >
+              Back to Resume Hub
+            </ButtonLink>
+            <ButtonLink
+              href="/dashboard/jobs"
+              variant="ghost"
+              size="small"
+              className="min-h-11 w-fit text-text-tertiary"
+            >
+              Job Discovery
+            </ButtonLink>
+          </div>
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-title-1-medium">ATS Application Pack</h1>
             <Chip variant="caption" color="lime" className="gap-1.5 px-2.5 py-1">
@@ -403,22 +454,34 @@ export function TailorClient({
           </Button>
           <Button
             type="button"
-            variant={pipelineApp ? "secondary" : "primary"}
+            variant="secondary"
             leadingIcon={pipelineApp ? RiCheckLine : RiBookmarkLine}
             disabled={isSavingPipeline}
-            onClick={() => void handleSaveToPipeline()}
+            onClick={() => void upsertPipelineStage("tailored")}
             className="min-h-11"
           >
             {isSavingPipeline
               ? "Saving to CRM…"
               : pipelineApp
-                ? `Update in CRM (${pipelineApp.stage})`
-                : "Save to CRM Pipeline"}
+                ? `In CRM (${pipelineApp.stage})`
+                : "Save to CRM"}
+          </Button>
+          <Button
+            type="button"
+            variant="primary"
+            leadingIcon={RiExternalLinkLine}
+            disabled={isSavingPipeline}
+            onClick={handleApplyAndTrack}
+            className="min-h-11"
+          >
+            {pipelineApp?.stage === "applied"
+              ? "Open Portal (Applied)"
+              : "Apply & Mark Applied"}
           </Button>
           {pipelineApp && (
             <ButtonLink
               href="/dashboard/applications"
-              variant="primary"
+              variant="secondary"
               leadingIcon={RiKanbanView}
               className="min-h-11"
             >
@@ -438,8 +501,28 @@ export function TailorClient({
         />
 
         <TailorWorkspacePane
-          session={sessionData}
+          session={{
+            ...sessionData,
+            tailoredRoles: sessionData.tailoredRoles.map((role, rIdx) => ({
+              ...role,
+              bullets: role.bullets.map((b, bIdx) => {
+                const custom = editedBullets[`${currentJob.id}:${rIdx}:${bIdx}`];
+                return custom ? { ...b, rewrittenBullet: custom } : b;
+              }),
+            })),
+          }}
           onToneChange={handleToneChange}
+          onBulletEdit={(rIdx, bIdx, text) => {
+            setEditedBullets((prev) => ({
+              ...prev,
+              [`${currentJob.id}:${rIdx}:${bIdx}`]: text,
+            }));
+          }}
+          onExported={() => {
+            if (!pipelineApp) {
+              void upsertPipelineStage("tailored", { silent: true });
+            }
+          }}
         />
       </div>
     </div>

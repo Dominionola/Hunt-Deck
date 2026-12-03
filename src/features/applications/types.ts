@@ -1,3 +1,5 @@
+import type { SupervisedApplyReport } from "@/lib/validations/supervisedApply";
+
 export type PipelineStage = "saved" | "tailored" | "applied" | "interviewing" | "offer";
 
 export interface PipelineContact {
@@ -9,6 +11,7 @@ export interface PipelineContact {
 
 export interface PipelineApplication {
   id: string;
+  jobId?: string;
   company: string;
   role: string;
   location: string;
@@ -24,6 +27,9 @@ export interface PipelineApplication {
   tags: string[];
   portalUrl?: string;
   description?: string;
+  coverLetterText?: string;
+  tailoredRoles?: Array<{ company: string; title: string; bullets: string[] }>;
+  applyReport?: SupervisedApplyReport;
   source: "greenhouse" | "lever" | "ashby" | "social" | "direct";
 }
 
