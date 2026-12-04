@@ -14,7 +14,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Invalid location search query." }, { status: 400 });
   }
 
-  const results = searchGlobalLocations(parsed.data.q, parsed.data.limit);
+  const results = await searchGlobalLocations(parsed.data.q, parsed.data.limit);
   return NextResponse.json(
     { success: true, results },
     { headers: { "Cache-Control": "public, max-age=3600" } }

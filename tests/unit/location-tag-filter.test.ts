@@ -43,17 +43,17 @@ describe("expandLocationSearchTerms", () => {
 });
 
 describe("searchGlobalLocations (country-state-city)", () => {
-  it("finds cities and states worldwide without hardcoding", () => {
-    const ibadan = searchGlobalLocations("Ibadan", 10);
+  it("finds cities and states worldwide without hardcoding", async () => {
+    const ibadan = await searchGlobalLocations("Ibadan", 10);
     assert.ok(ibadan.some((r) => r.label.includes("Ibadan") && r.label.includes("Nigeria")));
 
-    const kumasi = searchGlobalLocations("Kumasi", 10);
+    const kumasi = await searchGlobalLocations("Kumasi", 10);
     assert.ok(kumasi.some((r) => r.label.includes("Kumasi") && r.label.includes("Ghana")));
 
-    const manchester = searchGlobalLocations("Manchester", 10);
+    const manchester = await searchGlobalLocations("Manchester", 10);
     assert.ok(manchester.some((r) => r.label.includes("Manchester")));
 
-    const tokyo = searchGlobalLocations("Tokyo", 10);
+    const tokyo = await searchGlobalLocations("Tokyo", 10);
     assert.ok(tokyo.some((r) => r.label.includes("Tokyo") && r.label.includes("Japan")));
   });
 });

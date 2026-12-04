@@ -1,4 +1,4 @@
-import { City, Country, State } from "country-state-city";
+import type { ICountry, IState, ICity } from "country-state-city";
 
 export interface GlobalLocationOption {
   label: string;
@@ -34,21 +34,37 @@ const DEFAULT_OPTIONS: GlobalLocationOption[] = [
 ];
 
 let cachedCountryNameByIso: Map<string, string> | null = null;
-let cachedCountries: ReturnType<typeof Country.getAllCountries> | null = null;
-let cachedStates: ReturnType<typeof State.getAllStates> | null = null;
-let cachedCities: ReturnType<typeof City.getAllCities> | null = null;
+let cachedCountries: ICountry[] | null = null;
+let cachedStates: IState[] | null = null;
+let cachedCities: ICity[] | null = null;
+let countryStateCity: typeof import("country-state-city") | undefined;
 
-function ensureCatalog() {
+/**
+ * Lazily imports country-state-city (which bundles the full global
+ * country/state/city dataset) so Cloudflare Workers script startup does not
+ * evaluate that heavy module before the first request.
+ */
+async function loadCountryStateCity() {
+  if (!countryStateCity) {
+    countryStateCity = await import("country-state-city");
+  }
+  return countryStateCity;
+}
+
+async function ensureCatalog() {
   if (!cachedCountries) {
+    const { Country } = await loadCountryStateCity();
     cachedCountries = Country.getAllCountries();
     cachedCountryNameByIso = new Map(
       cachedCountries.map((c) => [c.isoCode.toUpperCase(), c.name])
     );
   }
   if (!cachedStates) {
+    const { State } = await loadCountryStateCity();
     cachedStates = State.getAllStates();
   }
   if (!cachedCities) {
+    const { City } = await loadCountryStateCity();
     cachedCities = City.getAllCities();
   }
   return {
@@ -60,13 +76,13 @@ function ensureCatalog() {
 }
 
 /** Searches all global regions, countries, states, and cities via country-state-city. */
-export function searchGlobalLocations(query: string, limit = 12): GlobalLocationOption[] {
+export async function searchGlobalLocations(query: string, limit = 12): Promise<GlobalLocationOption[]> {
   const term = query.trim().toLowerCase();
   if (!term) {
     return DEFAULT_OPTIONS.slice(0, limit);
   }
 
-  const { countries, states, cities, countryNameByIso } = ensureCatalog();
+  const { countries, states, cities, countryNameByIso } = await ensureCatalog();
   const seen = new Set<string>();
   const prefixMatches: GlobalLocationOption[] = [];
   const containsMatches: GlobalLocationOption[] = [];
