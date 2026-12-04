@@ -34,7 +34,12 @@ export async function GET(request: Request) {
 
       if (sessionUser) {
         let destination = "/onboarding";
-        if (sessionUser.email) {
+
+        // For email confirmation (type === 'signup'), always send to onboarding
+        // since a user verifying their email for the first time cannot have completed onboarding.
+        const isEmailConfirmation = parsed.data.type === "signup";
+
+        if (!isEmailConfirmation && sessionUser.email) {
           try {
             const fullName =
               (sessionUser.user_metadata?.full_name as string | undefined) ||
