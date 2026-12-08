@@ -11,10 +11,16 @@ import {
   Sparkle,
   WarningCircle,
   ArrowsClockwise,
+  MagnifyingGlass,
+  ArrowSquareOut,
+  Plus,
 } from "@phosphor-icons/react";
 import { toast } from "@/components/base/toast/toast";
 import {
+  formatEmailWithPattern,
+  resolveCompanyDomain,
   type EnrichedContact,
+  type PeopleSearchShortcut,
 } from "@/services/contacts/contactIntelligenceService";
 import { OutreachModal } from "@/features/contacts/components/OutreachModal";
 
@@ -24,6 +30,19 @@ interface CompanyContactsCardProps {
   jobDescription?: string;
 }
 
+interface EnrichApiPayload {
+  contacts?: EnrichedContact[];
+  searchShortcuts?: PeopleSearchShortcut[];
+  companyLinkedInUrl?: string;
+  resolvedCompanyName?: string;
+  candidateContext?: {
+    fullName?: string;
+    topSkills?: string[];
+    experienceYears?: number;
+    verifiedHighlight?: string;
+  };
+}
+
 export function CompanyContactsCard({
   companyName,
   roleTitle,
@@ -31,18 +50,20 @@ export function CompanyContactsCard({
 }: CompanyContactsCardProps) {
   const [activeContactForOutreach, setActiveContactForOutreach] = useState<EnrichedContact | null>(null);
   const [copiedEmailMap, setCopiedEmailMap] = useState<Record<string, boolean>>({});
+  const [manualName, setManualName] = useState("");
+  const [manualTitle, setManualTitle] = useState("");
 
   const jdFingerprint = jobDescription ? `${jobDescription.length}:${jobDescription.slice(0, 80)}` : "";
 
   const {
-    data: contacts = [],
+    data: enrichData,
     isPending: isLoading,
     isError,
     error: queryError,
     refetch,
   } = useQuery({
-    queryKey: ["contacts", "enrich", companyName.trim().toLowerCase(), roleTitle.trim().toLowerCase(), jdFingerprint],
-    queryFn: async ({ signal }) => {
+    queryKey: ["contacts", "enrich-v2", companyName.trim().toLowerCase(), roleTitle.trim().toLowerCase(), jdFingerprint],
+    queryFn: async ({ signal }): Promise<EnrichApiPayload> => {
       const res = await fetch("/api/contacts/enrich", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -52,11 +73,46 @@ export function CompanyContactsCard({
       if (!res.ok) {
         throw new Error("Failed to discover contacts");
       }
-      const data = (await res.json()) as { contacts?: EnrichedContact[] };
-      return data.contacts ?? [];
+      return (await res.json()) as EnrichApiPayload;
     },
     staleTime: 15 * 60_000,
   });
+
+  const contacts = enrichData?.contacts ?? [];
+  const searchShortcuts = enrichData?.searchShortcuts ?? [];
+  const companyLinkedInUrl = enrichData?.companyLinkedInUrl ?? "";
+  const resolvedCompanyName = enrichData?.resolvedCompanyName || companyName;
+  const candidateContext = enrichData?.candidateContext;
+
+  const handleOpenManualOutreach = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = manualName.trim();
+    if (!cleanName) return;
+    const cleanTitle = manualTitle.trim() || "Engineering Lead";
+    const domain = resolveCompanyDomain(resolvedCompanyName);
+    const predictedEmail = domain ? formatEmailWithPattern(cleanName, domain, "{first}.{last}") : "";
+
+    setActiveContactForOutreach({
+      id: `manual-${Date.now()}`,
+      fullName: cleanName,
+      title: cleanTitle,
+      companyName: resolvedCompanyName,
+      linkedinUrl: "",
+      roleType: /recruiter|talent/i.test(cleanTitle)
+        ? "recruiter"
+        : /manager|director|head/i.test(cleanTitle)
+        ? "hiring_manager"
+        : "team_lead",
+      department: "Engineering",
+      summarySnippet: `Added manually for ${resolvedCompanyName}`,
+      email: predictedEmail || "Not provided",
+      emailPatternUsed: "{first}.{last}",
+      confidenceTier: "unverified",
+      confidenceScore: 60,
+      source: "pattern_inferred",
+      isDismissed: false,
+    });
+  };
 
   const error = isError
     ? queryError instanceof Error
@@ -119,18 +175,137 @@ export function CompanyContactsCard({
     );
   }
 
-  // 3. Empty State
+  const renderSearchShortcutsAndManual = () => (
+    <div className="space-y-3 pt-2 border-t border-[#E5E1D8]">
+      {searchShortcuts.length > 0 && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#16213A] flex items-center gap-1.5">
+              <MagnifyingGlass size={13} className="text-[#2D5F8A]" />
+              <span>Find Employees at {resolvedCompanyName}</span>
+            </span>
+            {companyLinkedInUrl && (
+              <a
+                href={`${companyLinkedInUrl}/people/`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2D5F8A] hover:underline"
+              >
+                <LinkedinLogo size={13} />
+                <span>Company People</span>
+                <ArrowSquareOut size={11} />
+              </a>
+            )}
+          </div>
+
+          <div className="grid gap-2 sm:grid-cols-3">
+            {searchShortcuts.map((sc) => (
+              <div
+                key={sc.id}
+                className="p-2.5 bg-[#FAF7F0] border border-[#E5E1D8] rounded-lg flex flex-col justify-between gap-2"
+              >
+                <div>
+                  <div className="text-[11px] font-bold text-[#16213A]">{sc.label}</div>
+                  <div className="text-[10px] text-[#5B6478] leading-snug mt-0.5">
+                    {sc.description}
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <a
+                    href={sc.linkedInSearchUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-semibold text-white bg-[#2D5F8A] hover:bg-[#2D5F8A]/90 rounded"
+                  >
+                    <LinkedinLogo size={11} />
+                    <span>LinkedIn</span>
+                  </a>
+                  <a
+                    href={sc.googleXrayUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-semibold text-[#16213A] bg-white hover:bg-[#FAF7F0] border border-[#E5E1D8] rounded"
+                  >
+                    <span>X-Ray</span>
+                    <ArrowSquareOut size={10} />
+                  </a>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <form
+        onSubmit={handleOpenManualOutreach}
+        className="p-3 bg-[#FAF7F0]/60 border border-[#E5E1D8] rounded-lg space-y-2"
+      >
+        <div className="text-[11px] font-bold text-[#16213A] flex items-center gap-1.5">
+          <Plus size={12} className="text-[#2D5F8A]" />
+          <span>Found someone on LinkedIn? Draft grounded outreach</span>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-3">
+          <input
+            type="text"
+            value={manualName}
+            onChange={(e) => setManualName(e.target.value)}
+            placeholder="Contact name (e.g. Jane Doe)"
+            className="px-2.5 py-1.5 text-[11px] bg-white border border-[#E5E1D8] rounded-md text-[#16213A] focus:outline-none focus:ring-2 focus:ring-[#2D5F8A]"
+          />
+          <input
+            type="text"
+            value={manualTitle}
+            onChange={(e) => setManualTitle(e.target.value)}
+            placeholder="Role (e.g. Engineering Manager)"
+            className="px-2.5 py-1.5 text-[11px] bg-white border border-[#E5E1D8] rounded-md text-[#16213A] focus:outline-none focus:ring-2 focus:ring-[#2D5F8A]"
+          />
+          <button
+            type="submit"
+            disabled={!manualName.trim()}
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold text-white bg-[#16213A] hover:bg-[#0D1527] disabled:opacity-50 rounded-md cursor-pointer"
+          >
+            <PaperPlaneTilt size={12} />
+            <span>Draft Message</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+
+  // 3. Empty contacts fallback — still actionable with LinkedIn search + manual outreach
   if (contacts.length === 0) {
     return (
-      <div className="p-5 bg-white border border-[#E5E1D8] rounded-xl text-center space-y-2">
-        <div className="w-9 h-9 mx-auto rounded-full bg-[#FAF7F0] border border-[#E5E1D8] flex items-center justify-center text-[#5B6478]">
-          <Users size={18} />
+      <>
+        <div className="p-4 bg-white border border-[#E5E1D8] rounded-xl space-y-3 shadow-2xs">
+          <div className="flex items-start gap-2.5">
+            <div className="w-8 h-8 shrink-0 rounded-full bg-[#FAF7F0] border border-[#E5E1D8] flex items-center justify-center text-[#2D5F8A]">
+              <Users size={16} />
+            </div>
+            <div>
+              <div className="text-xs font-bold text-[#16213A]">
+                Find &amp; Message Employees at {resolvedCompanyName}
+              </div>
+              <p className="text-[11px] text-[#5B6478] mt-0.5">
+                No direct email was printed in the posting. Use the 1-click people searches below to find a hiring manager or team lead, then generate a grounded outreach note.
+              </p>
+            </div>
+          </div>
+
+          {renderSearchShortcutsAndManual()}
         </div>
-        <div className="text-xs font-bold text-[#16213A]">No verified contacts found yet</div>
-        <p className="text-[11px] text-[#5B6478] max-w-sm mx-auto">
-          No direct email address was listed in this job description, and live decision-maker search requires an active SerpAPI key.
-        </p>
-      </div>
+
+        {activeContactForOutreach && (
+          <OutreachModal
+            contact={activeContactForOutreach}
+            roleTitle={roleTitle}
+            candidateName={candidateContext?.fullName}
+            candidateSkills={candidateContext?.topSkills}
+            experienceYears={candidateContext?.experienceYears}
+            verifiedHighlight={candidateContext?.verifiedHighlight}
+            onClose={() => setActiveContactForOutreach(null)}
+          />
+        )}
+      </>
     );
   }
 
@@ -270,6 +445,8 @@ export function CompanyContactsCard({
             );
           })}
         </div>
+
+        {renderSearchShortcutsAndManual()}
       </div>
 
       {/* 1-Click Outreach Modal */}
@@ -277,6 +454,10 @@ export function CompanyContactsCard({
         <OutreachModal
           contact={activeContactForOutreach}
           roleTitle={roleTitle}
+          candidateName={candidateContext?.fullName}
+          candidateSkills={candidateContext?.topSkills}
+          experienceYears={candidateContext?.experienceYears}
+          verifiedHighlight={candidateContext?.verifiedHighlight}
           onClose={() => setActiveContactForOutreach(null)}
         />
       )}

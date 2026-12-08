@@ -1,10 +1,11 @@
 import { db } from "@/lib/db";
 import { getPrimaryResume, getUserResumes } from "@/services/db/resumeService";
 import { decomposeJobDescription } from "@/services/ai/bulletRewriter";
+import { resolveDisplayCompanyName } from "@/services/contacts/contactIntelligenceService";
 import { resumeParsedDataSchema, type ResumeParsedData } from "@/lib/validations/resume";
 import type { TailorTargetJob } from "@/features/tailor/types";
 import { TARGET_JOBS_CATALOG } from "@/features/tailor/mockData";
-import type { JobPosting } from "@prisma/client";
+import type { JobPosting, Resume } from "@prisma/client";
 
 function formatSalaryRange(min?: number | null, max?: number | null): string | undefined {
   if (min && max) return `$${min.toLocaleString()} – $${max.toLocaleString()}`;
@@ -59,7 +60,7 @@ export function mapDbJobToTailorTarget(
   return {
     id: job.id,
     title: job.title,
-    company: job.company,
+    company: resolveDisplayCompanyName(job.company, job.description),
     location: job.location || "Remote / Flexible",
     salaryRange: formatSalaryRange(job.salaryMin, job.salaryMax),
     remoteType: mapRemoteLabel(job.remoteType, job.location),
@@ -74,6 +75,39 @@ export function mapDbJobToTailorTarget(
   };
 }
 
+type LightweightTailorJob = Pick<
+  JobPosting,
+  | "id"
+  | "title"
+  | "company"
+  | "location"
+  | "salaryMin"
+  | "salaryMax"
+  | "remoteType"
+  | "atsPlatform"
+  | "applicationUrl"
+>;
+
+/** Maps a lightweight job row for the Target Selector dropdown without fetching/parsing 50KB JD blobs. */
+function mapLightweightJobToTailorTarget(job: LightweightTailorJob): TailorTargetJob {
+  return {
+    id: job.id,
+    title: job.title,
+    company: resolveDisplayCompanyName(job.company),
+    location: job.location || "Remote / Flexible",
+    salaryRange: formatSalaryRange(job.salaryMin, job.salaryMax),
+    remoteType: mapRemoteLabel(job.remoteType, job.location),
+    atsPlatform: mapAtsLabel(job.atsPlatform),
+    applicationUrl: job.applicationUrl,
+    fitScore: 76,
+    description: "",
+    mustHaveSkills: [],
+    niceToHaveSkills: [],
+    implicitSkills: [],
+    senioritySignals: [],
+  };
+}
+
 export interface LoadedTailorContext {
   targetJob: TailorTargetJob | null;
   notFoundRequested: boolean;
@@ -84,18 +118,47 @@ export interface LoadedTailorContext {
 
 export async function loadTailorWorkspaceData(
   userId: string,
-  requestedJobId?: string
+  requestedJobId?: string,
+  preloadedPrimaryResume?: Resume | null
 ): Promise<LoadedTailorContext> {
   const decodedJobId = requestedJobId ? decodeURIComponent(requestedJobId) : undefined;
 
-  const [primaryResume, userResumes, dbTargetJob, recentDbJobs] = await Promise.all([
-    getPrimaryResume(userId),
-    getUserResumes(userId),
+  const [fetchedPrimary, dbTargetJob, recentLightweightJobs, app] = await Promise.all([
+    preloadedPrimaryResume !== undefined
+      ? Promise.resolve(preloadedPrimaryResume)
+      : getPrimaryResume(userId),
     decodedJobId ? db.jobPosting.findUnique({ where: { id: decodedJobId } }) : Promise.resolve(null),
-    db.jobPosting.findMany({ orderBy: { postedAt: "desc" }, take: 10 }),
+    decodedJobId
+      ? db.jobPosting.findMany({
+          orderBy: { postedAt: "desc" },
+          take: 10,
+          select: {
+            id: true,
+            title: true,
+            company: true,
+            location: true,
+            salaryMin: true,
+            salaryMax: true,
+            remoteType: true,
+            atsPlatform: true,
+            applicationUrl: true,
+          },
+        })
+      : Promise.resolve([] as LightweightTailorJob[]),
+    decodedJobId
+      ? db.application.findUnique({
+          where: { userId_jobId: { userId, jobId: decodedJobId } },
+          select: { id: true, status: true, interviewNotes: true },
+        })
+      : Promise.resolve(null),
   ]);
 
-  const activeResume = primaryResume ?? userResumes[0] ?? null;
+  let activeResume = fetchedPrimary ?? null;
+  if (!activeResume) {
+    const userResumes = await getUserResumes(userId);
+    activeResume = userResumes[0] ?? null;
+  }
+
   let candidateProfile: ResumeParsedData | null = null;
   if (activeResume?.parsedData) {
     const parsed = resumeParsedDataSchema.safeParse(activeResume.parsedData);
@@ -108,6 +171,7 @@ export async function loadTailorWorkspaceData(
 
   let targetJob: TailorTargetJob | null = null;
   let notFoundRequested = false;
+  let mappedRecent: TailorTargetJob[] = [];
 
   if (decodedJobId) {
     if (dbTargetJob) {
@@ -123,13 +187,13 @@ export async function loadTailorWorkspaceData(
     } else {
       notFoundRequested = true;
     }
-  } else if (recentDbJobs.length > 0) {
-    targetJob = mapDbJobToTailorTarget(recentDbJobs[0], candidateSkills);
+    mappedRecent = recentLightweightJobs.map(mapLightweightJobToTailorTarget);
   } else {
-    targetJob = TARGET_JOBS_CATALOG["stripe-staff-systems"];
+    const fullRecentJobs = await db.jobPosting.findMany({ orderBy: { postedAt: "desc" }, take: 10 });
+    mappedRecent = fullRecentJobs.map((j) => mapDbJobToTailorTarget(j, candidateSkills));
+    targetJob = mappedRecent[0] ?? TARGET_JOBS_CATALOG["stripe-staff-systems"];
   }
 
-  const mappedRecent = recentDbJobs.map((j) => mapDbJobToTailorTarget(j, candidateSkills));
   const availableJobs =
     targetJob && !mappedRecent.some((j) => j.id === targetJob!.id)
       ? [targetJob, ...mappedRecent]
@@ -138,23 +202,17 @@ export async function loadTailorWorkspaceData(
         : Object.values(TARGET_JOBS_CATALOG);
 
   let existingPipelineApp: { id: string; stage: string } | null = null;
-  if (dbTargetJob) {
-    const app = await db.application.findUnique({
-      where: { userId_jobId: { userId, jobId: dbTargetJob.id } },
-      select: { id: true, status: true, interviewNotes: true },
-    });
-    if (app) {
-      let stage = app.status.toLowerCase();
-      if (app.interviewNotes) {
-        try {
-          const parsedNotes = JSON.parse(app.interviewNotes) as { stage?: string };
-          if (parsedNotes.stage) stage = parsedNotes.stage;
-        } catch {
-          // ignore
-        }
+  if (dbTargetJob && app) {
+    let stage = app.status.toLowerCase();
+    if (app.interviewNotes) {
+      try {
+        const parsedNotes = JSON.parse(app.interviewNotes) as { stage?: string };
+        if (parsedNotes.stage) stage = parsedNotes.stage;
+      } catch {
+        // ignore
       }
-      existingPipelineApp = { id: app.id, stage };
     }
+    existingPipelineApp = { id: app.id, stage };
   }
 
   return {

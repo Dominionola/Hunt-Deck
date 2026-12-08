@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getAuthenticatedUser } from "@/services/auth/serverAuth";
 import { getPrimaryResume, getUserResumes, updateResumeParsedData } from "@/services/db/resumeService";
 import { db, runWithDbSession } from "@/lib/db";
+import { bumpFeedCacheVersion } from "@/lib/cache";
 import { resumeParsedDataSchema } from "@/lib/validations/resume";
 import { updateProfileSchema } from "@/lib/validations/auth";
 import { verifySameOrigin } from "@/lib/security/originCheck";
@@ -100,6 +101,7 @@ export async function PUT(request: Request) {
 
     if (targetResumeId && parsedData) {
       await updateResumeParsedData(user.id, targetResumeId, parsedData);
+      await db.jobFitScore.deleteMany({ where: { resumeId: targetResumeId } });
     }
 
     if (profile) {
@@ -119,6 +121,10 @@ export async function PUT(request: Request) {
           remotePreference: profile.remotePreference || "ANY",
         },
       });
+    }
+
+    if (parsedData || profile) {
+      await bumpFeedCacheVersion();
     }
 
     return NextResponse.json(

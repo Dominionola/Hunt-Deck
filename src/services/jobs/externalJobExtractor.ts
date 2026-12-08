@@ -1,5 +1,6 @@
 import dns from "node:dns/promises";
 import net from "node:net";
+import { resolveDisplayCompanyName } from "@/services/contacts/contactIntelligenceService";
 
 export interface ExtractedExternalJob {
   title: string;
@@ -199,11 +200,13 @@ export function extractJobFromHtml(html: string, sourceUrl: string): ExtractedEx
       if (jobLd) {
         const title = typeof jobLd.title === "string" ? decodeHtmlEntities(jobLd.title.trim()) : "";
         const org = jobLd.hiringOrganization as Record<string, unknown> | undefined;
-        const company =
-          (org && typeof org.name === "string" ? decodeHtmlEntities(org.name.trim()) : "") ||
-          inferCompanyFromUrl(sourceUrl);
         const rawDesc = typeof jobLd.description === "string" ? jobLd.description : "";
         const description = stripHtmlToText(rawDesc).slice(0, 12000);
+        const company = resolveDisplayCompanyName(
+          (org && typeof org.name === "string" ? decodeHtmlEntities(org.name.trim()) : "") ||
+            inferCompanyFromUrl(sourceUrl),
+          description
+        );
         const location = extractLocationFromJsonLd(jobLd.jobLocation);
         const isTelecommute =
           typeof jobLd.jobLocationType === "string" &&
@@ -238,9 +241,9 @@ export function extractJobFromHtml(html: string, sourceUrl: string): ExtractedEx
     (h1Match ? stripHtmlToText(h1Match[1]) : "") ||
     (titleTagMatch ? decodeHtmlEntities(titleTagMatch[1].trim()) : "");
 
-  const company = ogSiteName || inferCompanyFromUrl(sourceUrl);
   const bodyMatch = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i) ?? html.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i);
   const text = stripHtmlToText(bodyMatch ? bodyMatch[1] : html).slice(0, 12000);
+  const company = resolveDisplayCompanyName(ogSiteName || inferCompanyFromUrl(sourceUrl), text);
   const remoteType = inferRemoteType(`${rawTitle} ${text}`);
 
   const warning =

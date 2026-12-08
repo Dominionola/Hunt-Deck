@@ -118,6 +118,7 @@ model Resume {
   fitScores       JobFitScore[]
 
   @@index([contentHash, embeddingModel, embeddingVersion], map: "idx_resumes_content_hash")
+  @@index([userId, isPrimary], map: "idx_resumes_user_primary")
   @@map("resumes")
 }
 
@@ -155,6 +156,8 @@ model JobPosting {
 
   @@unique([company, title, applicationUrl])
   @@index([contentHash, embeddingModel, embeddingVersion], map: "idx_jobs_content_hash")
+  @@index([postedAt(sort: Desc)], map: "idx_job_postings_posted_at")
+  @@index([remoteType, postedAt(sort: Desc)], map: "idx_job_postings_remote_posted")
   @@map("job_postings")
 }
 
@@ -268,6 +271,7 @@ model Application {
   resume          Resume            @relation(fields: [resumeId], references: [id], onDelete: Cascade)
 
   @@unique([userId, jobId])
+  @@index([userId, updatedAt(sort: Desc)], map: "idx_applications_user_updated")
   @@map("applications")
 }
 

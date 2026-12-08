@@ -17,6 +17,12 @@ import type { ResumeParsedData } from "@/lib/validations/resume";
 import type { CompanyContextBrief } from "./companyResearchService";
 import type { CoverLetterParagraphs, CoverLetterTone } from "./coverLetterGenerator";
 import { recordAiCallTelemetry } from "./aiTelemetry";
+import {
+  CircuitOpenError,
+  fetchWithTimeout,
+  isProviderCircuitOpen,
+  recordProviderOutcome,
+} from "./resilience";
 
 export const coverLetterParagraphsSchema = z.object({
   hook: z.string().min(20, "Hook paragraph must be meaningful"),
@@ -29,8 +35,20 @@ export interface GeminiCoverLetterResult {
   paragraphs: CoverLetterParagraphs;
   model: string;
   modelVersion: string;
-  provider: "gemini";
+  provider: "gemini" | "anthropic";
   generatedAt: string;
+  tokenUsage: {
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+  };
+}
+
+export interface StructuredJsonResult<T> {
+  data: T;
+  provider: "gemini" | "anthropic";
+  model: string;
+  modelVersion: string;
   tokenUsage: {
     promptTokens: number;
     completionTokens: number;
@@ -52,6 +70,275 @@ export function getGeminiConfig(): { apiKey: string; model: string; endpoint: st
   return { apiKey, model, endpoint };
 }
 
+function stripJsonCodeFences(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("```")) {
+    return trimmed.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+  }
+  return trimmed;
+}
+
+async function callGeminiStructured<T>(params: {
+  prompt: string;
+  systemPrompt?: string;
+  schema: z.ZodType<T>;
+  geminiResponseSchema?: Record<string, unknown>;
+  temperature: number;
+  timeoutMs: number;
+  preprocess?: (raw: unknown) => unknown;
+}): Promise<StructuredJsonResult<T>> {
+  const { model, endpoint } = getGeminiConfig();
+  if (isProviderCircuitOpen("gemini")) {
+    throw new CircuitOpenError("gemini");
+  }
+
+  const startTime = Date.now();
+  try {
+    const generationConfig: Record<string, unknown> = {
+      temperature: params.temperature,
+      responseMimeType: "application/json",
+    };
+    if (params.geminiResponseSchema) {
+      generationConfig.responseSchema = params.geminiResponseSchema;
+    }
+
+    const payload: Record<string, unknown> = {
+      contents: [{ role: "user", parts: [{ text: params.prompt }] }],
+      generationConfig,
+    };
+    if (params.systemPrompt) {
+      payload.systemInstruction = { parts: [{ text: params.systemPrompt }] };
+    }
+
+    const response = await fetchWithTimeout(
+      endpoint,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+      params.timeoutMs
+    );
+
+    const latencyMs = Date.now() - startTime;
+
+    if (!response.ok) {
+      const errText = await response.text();
+      let parsedCode = `HTTP_${response.status}`;
+      try {
+        const errJson = JSON.parse(errText);
+        parsedCode = errJson?.error?.status || parsedCode;
+      } catch {
+        // use status
+      }
+      throw Object.assign(new Error(`Gemini API error (${response.status}): ${parsedCode}`), {
+        status: response.status,
+      });
+    }
+
+    const data = await response.json();
+    const candidateText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!candidateText) {
+      throw new Error("Gemini returned empty candidate content.");
+    }
+
+    const parsedJson = JSON.parse(stripJsonCodeFences(candidateText));
+    const normalized = params.preprocess ? params.preprocess(parsedJson) : parsedJson;
+    const validated = params.schema.parse(normalized);
+
+    const promptTokens = data?.usageMetadata?.promptTokenCount ?? 0;
+    const candidatesTokens = data?.usageMetadata?.candidatesTokenCount ?? 0;
+    const totalTokens = data?.usageMetadata?.totalTokenCount ?? promptTokens + candidatesTokens;
+    const modelVersion = data?.modelVersion || model;
+
+    recordProviderOutcome("gemini", true);
+    recordAiCallTelemetry({
+      provider: "gemini",
+      model,
+      inputTokens: promptTokens,
+      outputTokens: candidatesTokens,
+      latencyMs,
+      success: true,
+    });
+
+    return {
+      data: validated,
+      model,
+      modelVersion,
+      provider: "gemini",
+      tokenUsage: {
+        promptTokens,
+        completionTokens: candidatesTokens,
+        totalTokens,
+      },
+    };
+  } catch (error) {
+    const latencyMs = Date.now() - startTime;
+    const errorCode = error instanceof Error ? error.message : "GEMINI_INVOCATION_ERROR";
+    if (!(error instanceof CircuitOpenError)) {
+      recordProviderOutcome("gemini", false);
+    }
+
+    recordAiCallTelemetry({
+      provider: "gemini",
+      model,
+      inputTokens: 0,
+      outputTokens: 0,
+      latencyMs,
+      success: false,
+      errorCode,
+    });
+
+    throw error;
+  }
+}
+
+async function callAnthropicStructured<T>(params: {
+  prompt: string;
+  systemPrompt?: string;
+  schema: z.ZodType<T>;
+  temperature: number;
+  timeoutMs: number;
+  preprocess?: (raw: unknown) => unknown;
+}): Promise<StructuredJsonResult<T>> {
+  const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
+  if (!apiKey) {
+    throw new Error("Anthropic fallback is not configured.");
+  }
+  if (isProviderCircuitOpen("anthropic")) {
+    throw new CircuitOpenError("anthropic");
+  }
+
+  const model = process.env.ANTHROPIC_MODEL || "claude-3-5-sonnet-latest";
+  const startTime = Date.now();
+
+  try {
+    const response = await fetchWithTimeout(
+      "https://api.anthropic.com/v1/messages",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-api-key": apiKey,
+          "anthropic-version": "2023-06-01",
+        },
+        body: JSON.stringify({
+          model,
+          max_tokens: 2048,
+          temperature: params.temperature,
+          system:
+            (params.systemPrompt ? `${params.systemPrompt}\n` : "") +
+            "Respond strictly with valid JSON matching the requested schema and no markdown prose.",
+          messages: [{ role: "user", content: params.prompt }],
+        }),
+      },
+      params.timeoutMs
+    );
+
+    const latencyMs = Date.now() - startTime;
+    if (!response.ok) {
+      throw Object.assign(new Error(`Anthropic API error (${response.status})`), {
+        status: response.status,
+      });
+    }
+
+    const json = (await response.json()) as {
+      content?: Array<{ type?: string; text?: string }>;
+      usage?: { input_tokens?: number; output_tokens?: number };
+      model?: string;
+    };
+    const rawText = json.content?.find((part) => part.type === "text")?.text;
+    if (!rawText) {
+      throw new Error("Anthropic returned empty content.");
+    }
+
+    const parsedJson = JSON.parse(stripJsonCodeFences(rawText));
+    const normalized = params.preprocess ? params.preprocess(parsedJson) : parsedJson;
+    const validated = params.schema.parse(normalized);
+
+    const inputTokens = json.usage?.input_tokens ?? 0;
+    const outputTokens = json.usage?.output_tokens ?? 0;
+
+    recordProviderOutcome("anthropic", true);
+    recordAiCallTelemetry({
+      provider: "anthropic",
+      model,
+      inputTokens,
+      outputTokens,
+      latencyMs,
+      success: true,
+    });
+
+    return {
+      data: validated,
+      model,
+      modelVersion: json.model || model,
+      provider: "anthropic",
+      tokenUsage: {
+        promptTokens: inputTokens,
+        completionTokens: outputTokens,
+        totalTokens: inputTokens + outputTokens,
+      },
+    };
+  } catch (error) {
+    const latencyMs = Date.now() - startTime;
+    if (!(error instanceof CircuitOpenError)) {
+      recordProviderOutcome("anthropic", false);
+    }
+    recordAiCallTelemetry({
+      provider: "anthropic",
+      model,
+      inputTokens: 0,
+      outputTokens: 0,
+      latencyMs,
+      success: false,
+      errorCode: error instanceof Error ? error.message : "ANTHROPIC_INVOCATION_ERROR",
+    });
+    throw error;
+  }
+}
+
+/**
+ * Invokes paid Gemini JSON generation with timeout/circuit breaker and fails over
+ * to Anthropic Claude when ANTHROPIC_API_KEY is configured.
+ */
+export async function callStructuredJsonWithFailover<T>(params: {
+  prompt: string;
+  systemPrompt?: string;
+  schema: z.ZodType<T>;
+  geminiResponseSchema?: Record<string, unknown>;
+  temperature?: number;
+  timeoutMs?: number;
+  preprocess?: (raw: unknown) => unknown;
+}): Promise<StructuredJsonResult<T>> {
+  const temperature = params.temperature ?? 0.2;
+  const timeoutMs = params.timeoutMs ?? 20_000;
+
+  try {
+    return await callGeminiStructured({
+      prompt: params.prompt,
+      systemPrompt: params.systemPrompt,
+      schema: params.schema,
+      geminiResponseSchema: params.geminiResponseSchema,
+      temperature,
+      timeoutMs,
+      preprocess: params.preprocess,
+    });
+  } catch (geminiError) {
+    if (process.env.ANTHROPIC_API_KEY?.trim()) {
+      return callAnthropicStructured({
+        prompt: params.prompt,
+        systemPrompt: params.systemPrompt,
+        schema: params.schema,
+        temperature,
+        timeoutMs,
+        preprocess: params.preprocess,
+      });
+    }
+    throw geminiError;
+  }
+}
+
 export async function generateCoverLetterWithGemini(params: {
   candidate: ResumeParsedData;
   companyName: string;
@@ -60,9 +347,6 @@ export async function generateCoverLetterWithGemini(params: {
   companyBrief: CompanyContextBrief;
   tone: CoverLetterTone;
 }): Promise<GeminiCoverLetterResult> {
-  const { model, endpoint } = getGeminiConfig();
-  const startTime = Date.now();
-
   const candidateExperiences = params.candidate.experience
     .map(
       (e) =>
@@ -98,100 +382,29 @@ NON-NEGOTIABLE WRITING CONSTRAINTS:
 5. NO banned clichés ("results-driven", "team player", "self-starter", "rockstar", "passionate about").
 6. You MUST return a JSON object with keys: "hook", "evidence", "connection", "close".`;
 
-  try {
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
+  const result = await callStructuredJsonWithFailover({
+    prompt,
+    schema: coverLetterParagraphsSchema,
+    geminiResponseSchema: {
+      type: "OBJECT",
+      properties: {
+        hook: { type: "STRING" },
+        evidence: { type: "STRING" },
+        connection: { type: "STRING" },
+        close: { type: "STRING" },
       },
-      body: JSON.stringify({
-        contents: [
-          {
-            role: "user",
-            parts: [{ text: prompt }],
-          },
-        ],
-        generationConfig: {
-          temperature: 0.2,
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: "OBJECT",
-            properties: {
-              hook: { type: "STRING" },
-              evidence: { type: "STRING" },
-              connection: { type: "STRING" },
-              close: { type: "STRING" },
-            },
-            required: ["hook", "evidence", "connection", "close"],
-          },
-        },
-      }),
-    });
+      required: ["hook", "evidence", "connection", "close"],
+    },
+    temperature: 0.2,
+    timeoutMs: 20_000,
+  });
 
-    const latencyMs = Date.now() - startTime;
-
-    if (!response.ok) {
-      const errText = await response.text();
-      let parsedCode = `HTTP_${response.status}`;
-      try {
-        const errJson = JSON.parse(errText);
-        parsedCode = errJson?.error?.status || parsedCode;
-      } catch {
-        // use status
-      }
-      throw new Error(`Gemini API error (${response.status}): ${parsedCode}`);
-    }
-
-    const data = await response.json();
-    const candidateText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-
-    if (!candidateText) {
-      throw new Error("Gemini returned empty candidate content.");
-    }
-
-    const parsedJson = JSON.parse(candidateText);
-    const validatedParagraphs = coverLetterParagraphsSchema.parse(parsedJson);
-
-    const promptTokens = data?.usageMetadata?.promptTokenCount ?? 0;
-    const candidatesTokens = data?.usageMetadata?.candidatesTokenCount ?? 0;
-    const totalTokens = data?.usageMetadata?.totalTokenCount ?? (promptTokens + candidatesTokens);
-    const modelVersion = data?.modelVersion || model;
-
-    recordAiCallTelemetry({
-      provider: "gemini",
-      model,
-      inputTokens: promptTokens,
-      outputTokens: candidatesTokens,
-      latencyMs,
-      success: true,
-    });
-
-    return {
-      paragraphs: validatedParagraphs,
-      model,
-      modelVersion,
-      provider: "gemini",
-      generatedAt: new Date().toISOString(),
-      tokenUsage: {
-        promptTokens,
-        completionTokens: candidatesTokens,
-        totalTokens,
-      },
-    };
-  } catch (error) {
-    const latencyMs = Date.now() - startTime;
-    const errorCode = error instanceof Error ? error.message : "GEMINI_INVOCATION_ERROR";
-
-    recordAiCallTelemetry({
-      provider: "gemini",
-      model,
-      inputTokens: 0,
-      outputTokens: 0,
-      latencyMs,
-      success: false,
-      errorCode,
-    });
-
-    throw error;
-  }
+  return {
+    paragraphs: result.data,
+    model: result.model,
+    modelVersion: result.modelVersion,
+    provider: result.provider,
+    generatedAt: new Date().toISOString(),
+    tokenUsage: result.tokenUsage,
+  };
 }

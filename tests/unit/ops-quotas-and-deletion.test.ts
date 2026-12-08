@@ -57,7 +57,9 @@ test("RETENTION_AND_SLO_POLICY enforces bounded TTLs and latency targets", () =>
 });
 
 test("DELETE /api/account rejects unauthenticated requests with 401 and no-store", async () => {
-  const response = await deleteAccountRoute();
+  const response = await deleteAccountRoute(
+    new Request("http://localhost:3000/api/account", { method: "DELETE" })
+  );
   assert.equal(response.status, 401);
   assert.equal(response.headers.get("cache-control"), "no-store");
 });

@@ -1,19 +1,22 @@
 import { db } from "@/lib/db";
+import { bumpFeedCacheVersion } from "@/lib/cache";
 import { computeContentHash, generateCloudflareEmbedding, getCloudflareAiConfig } from "@/services/ai/cloudflareEmbeddingService";
+import { resolveDisplayCompanyName } from "@/services/contacts/contactIntelligenceService";
 import type { RawIngestedJob } from "./adapters/types";
 
 /** Serialize a board's updates and preserve an existing job's identity across title/URL changes. */
 export async function persistIngestedJob(job: RawIngestedJob) {
-  const text = `${job.title}\n${job.company}\n${job.location ?? ""}\n${job.description}`.replace(/\s+/g, " ").trim().slice(0, 8000);
+  const company = resolveDisplayCompanyName(job.company, job.description).slice(0, 200);
+  const text = `${job.title}\n${company}\n${job.location ?? ""}\n${job.description}`.replace(/\s+/g, " ").trim().slice(0, 8000);
   const contentHash = computeContentHash(text);
   const config = getCloudflareAiConfig();
-  const key = { company: job.company, title: job.title, applicationUrl: job.applicationUrl };
-  return db.$transaction(async (tx) => {
-    const lockKey = `job-board:${JSON.stringify([job.atsPlatform, job.company])}`;
+  const key = { company, title: job.title, applicationUrl: job.applicationUrl };
+  const savedJob = await db.$transaction(async (tx) => {
+    const lockKey = `job-board:${JSON.stringify([job.atsPlatform, company])}`;
     await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
     const select = { id: true, externalJobId: true, atsPlatform: true, contentHash: true, embeddingModel: true, embeddingVersion: true } as const;
     const matches = job.externalJobId ? await tx.jobPosting.findMany({
-      where: { company: job.company, atsPlatform: job.atsPlatform, externalJobId: job.externalJobId }, select, take: 2,
+      where: { company, atsPlatform: job.atsPlatform, externalJobId: job.externalJobId }, select, take: 2,
     }) : [];
     if (matches.length > 1) throw new Error("Ambiguous source job identity.");
     const keyMatch = await tx.jobPosting.findUnique({ where: { company_title_applicationUrl: key }, select });
@@ -36,4 +39,7 @@ export async function persistIngestedJob(job: RawIngestedJob) {
       "embeddedAt" = NOW() WHERE id = ${saved.id}`;
     return { id: saved.id, embedded: Boolean(embedding) };
   }, { timeout: 60000, maxWait: 10000 });
+
+  await bumpFeedCacheVersion();
+  return savedJob;
 }

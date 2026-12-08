@@ -8,7 +8,22 @@
  *  - 1-click cold email & LinkedIn InMail (<300 char) outreach generator
  */
 
-import { type DiscoveredContact, discoverKeyContacts } from "./linkedInDiscovery";
+import {
+  buildPeopleSearchShortcuts,
+  discoverKeyContacts,
+  type DiscoveredContact,
+  type PeopleSearchShortcut,
+} from "./linkedInDiscovery";
+
+export type { PeopleSearchShortcut } from "./linkedInDiscovery";
+
+export interface EnrichedContactsBundle {
+  contacts: EnrichedContact[];
+  searchShortcuts: PeopleSearchShortcut[];
+  companyLinkedInUrl: string;
+  resolvedCompanyName: string;
+  activeProviders: string[];
+}
 
 export type EmailConfidenceTier = "verified" | "high_confidence" | "unverified";
 
@@ -171,34 +186,48 @@ export function extractDirectEmailsFromDescription(description?: string): string
   return Array.from(unique);
 }
 
+export function isOpaqueCompanyIdentifier(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return true;
+  if (/^[a-f0-9]{10,32}(?:\/.*)?$/i.test(trimmed)) return true;
+  if (/^[0-9]+$/.test(trimmed)) return true;
+  if (/^confidential employer$/i.test(trimmed)) return true;
+  if (/^(?:https?:\/\/)?(?:job-boards\.|boards\.)?(?:greenhouse\.io|lever\.co|ashbyhq\.com|myworkdayjobs\.com|freehire\.me)\b/i.test(trimmed)) {
+    return true;
+  }
+  if (/\/jobs\/\d+/i.test(trimmed)) return true;
+  // Catch lowercase sentence fragments captured by earlier extraction bugs (e.g. "scale for customers...")
+  if (/^[a-z]/.test(trimmed) && trimmed.includes(" ")) return true;
+  return false;
+}
+
 /**
- * Detects opaque hex/UUID ATS board slugs (e.g. "a3c41b8b71eff8c4") and resolves
- * the real company name from job description context or extracted email domain.
+ * Detects opaque hex/UUID ATS board slugs (e.g. "a3c41b8b71eff8c4" or ".../jobs/8019634003")
+ * and resolves the real company name from job description context or extracted email domain.
  */
 export function resolveDisplayCompanyName(companyName: string, description?: string): string {
   const trimmed = companyName.trim();
-  const isOpaqueHash = /^[a-f0-9]{10,32}$/i.test(trimmed) || /^[0-9]+$/.test(trimmed);
-  if (!isOpaqueHash) return trimmed;
+  if (!isOpaqueCompanyIdentifier(trimmed)) return trimmed;
 
   if (description) {
-    // 1. Direct company intro patterns: "About Ivanti", "Join Ivanti", "Welcome to Ivanti", "At Ivanti, we..."
+    // 1. Case-sensitive company intro patterns (requires ProperCase company name, never lowercase fragments)
     const aboutMatch = description.match(
-      /(?:About|Join|Welcome to|At)\s+([A-Z][A-Za-z0-9&.\- ]{1,36}?)(?:\s+(?:is|are|was|we|our|team|at)\b|[.,:\n])/i
+      /(?:[Aa]bout(?:\s+[Uu]s)?|[Jj]oin|[Ww]elcome\s+to|[Aa]t)\s+([A-Z][A-Za-z0-9&.\-]{1,30}(?:\s+[A-Z][A-Za-z0-9&.\-]{1,20})?)(?:\s+(?:is|are|was|empowers|builds|helps|provides|powers|delivers|we|our|team|at)\b|[.,:\n])/
     );
     if (aboutMatch?.[1]) {
       const candidate = aboutMatch[1].trim();
-      if (candidate.length >= 2 && !/^(the|our|this|a|us|all|we)$/i.test(candidate)) {
+      if (candidate.length >= 2 && !/^(The|Our|This|Us|All|We|You|An|It)$/i.test(candidate)) {
         return candidate;
       }
     }
 
-    // 2. "Company is seeking / looking for / hiring" pattern
+    // 2. "<Company> is looking for / hiring / seeking" pattern (case-sensitive)
     const hiringMatch = description.match(
-      /([A-Z][A-Za-z0-9&.\- ]{1,36}?)\s+is (?:looking for|hiring|seeking)\b/
+      /([A-Z][A-Za-z0-9&.\-]{1,30}(?:\s+[A-Z][A-Za-z0-9&.\-]{1,20})?)\s+(?:is looking for|is hiring|is seeking|empowers)\b/
     );
     if (hiringMatch?.[1]) {
       const candidate = hiringMatch[1].trim();
-      if (candidate.length >= 2 && !/^(the|our|this|a|us|team)$/i.test(candidate)) {
+      if (candidate.length >= 2 && !/^(The|Our|This|Us|Team|About)$/i.test(candidate)) {
         return candidate;
       }
     }
@@ -212,13 +241,22 @@ export function resolveDisplayCompanyName(companyName: string, description?: str
       }
     }
 
-    // 4. Copyright footer: "© 2026 Ivanti, Inc."
+    // 4. Explicit corporate domain in JD text (e.g., "ivanti.com")
+    const domainMatch = description.match(/\b([a-z0-9-]{2,28})\.(?:com|io|ai|dev|co|org)\b/i);
+    if (domainMatch?.[1]) {
+      const base = domainMatch[1].toLowerCase();
+      if (!/^(greenhouse|lever|ashbyhq|workday|freehire|linkedin|github|google|example|sentry)$/.test(base)) {
+        return base.charAt(0).toUpperCase() + base.slice(1);
+      }
+    }
+
+    // 5. Copyright footer: "© 2026 Ivanti, Inc."
     const copyrightMatch = description.match(
-      /(?:©|Copyright)\s*(?:\d{4})?\s*([A-Z][A-Za-z0-9&.\- ]{1,36}?)(?:\s+(?:Inc|LLC|Corp|Corporation|Ltd|Limited|Technologies))?\b/i
+      /(?:©|Copyright)\s*(?:\d{4})?\s*([A-Z][A-Za-z0-9&.\- ]{1,36}?)(?:\s+(?:Inc|LLC|Corp|Corporation|Ltd|Limited|Technologies))?\b/
     );
     if (copyrightMatch?.[1]) {
       const candidate = copyrightMatch[1].trim();
-      if (candidate.length >= 2 && !/^(all|the|our)$/i.test(candidate)) {
+      if (candidate.length >= 2 && !/^(All|The|Our)$/i.test(candidate)) {
         return candidate;
       }
     }
@@ -242,15 +280,92 @@ function inferNameFromEmail(email: string, companyName: string): string {
   return `${companyName} Direct Contact`;
 }
 
+async function fetchHunterDomainContacts(
+  domain: string,
+  companyName: string
+): Promise<EnrichedContact[]> {
+  const apiKey = process.env.HUNTER_API_KEY?.trim();
+  if (!apiKey || !domain) return [];
+
+  try {
+    const res = await fetch(
+      `https://api.hunter.io/v2/domain-search?domain=${encodeURIComponent(domain)}&limit=6&api_key=${encodeURIComponent(apiKey)}`
+    );
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      data?: {
+        pattern?: string;
+        emails?: Array<{
+          value?: string;
+          first_name?: string;
+          last_name?: string;
+          position?: string;
+          confidence?: number;
+          linkedin?: string;
+          department?: string;
+        }>;
+      };
+    };
+
+    const emails = data.data?.emails ?? [];
+    const pattern = data.data?.pattern || "{first}.{last}";
+    return emails
+      .filter((e) => Boolean(e.value))
+      .slice(0, 6)
+      .map((e, idx) => {
+        const fullName =
+          [e.first_name, e.last_name].filter(Boolean).join(" ").trim() ||
+          inferNameFromEmail(e.value!, companyName);
+        const title = e.position || "Engineering Team";
+        const score = Math.min(99, Math.max(55, e.confidence ?? 85));
+        const tier: EmailConfidenceTier =
+          score >= 90 ? "verified" : score >= 75 ? "high_confidence" : "unverified";
+        return {
+          id: `hunter-${idx + 1}`,
+          fullName,
+          title,
+          companyName,
+          linkedinUrl: e.linkedin || "",
+          roleType: /manager|director|head/i.test(title)
+            ? "hiring_manager"
+            : /recruiter|talent/i.test(title)
+            ? "recruiter"
+            : /cto|vp|chief/i.test(title)
+            ? "executive"
+            : "team_lead",
+          department: e.department || "Engineering",
+          summarySnippet: `Verified via Hunter.io domain search (${domain}).`,
+          email: e.value!,
+          emailPatternUsed: pattern,
+          confidenceTier: tier,
+          confidenceScore: score,
+          source: "hunter_io" as const,
+          isDismissed: false,
+        };
+      });
+  } catch {
+    return [];
+  }
+}
+
 /**
- * Enriches discovered contacts with direct JD emails and predicted corporate email addresses
+ * Enriches discovered contacts alongside 1-click LinkedIn People Search shortcuts
+ * so users always have real employees to reach out to even without paid search keys.
  */
-export async function enrichCompanyContacts(
+export async function enrichCompanyContactsWithShortcuts(
   companyName: string,
   roleTitle: string,
   jobDescription?: string
-): Promise<EnrichedContact[]> {
+): Promise<EnrichedContactsBundle> {
   const resolvedCompany = resolveDisplayCompanyName(companyName, jobDescription);
+  const companyLinkedInUrl = resolveCompanyLinkedInUrl(resolvedCompany);
+  const searchShortcuts = buildPeopleSearchShortcuts(resolvedCompany, roleTitle);
+
+  const activeProviders: string[] = [];
+  if (process.env.TREG_API_KEY?.trim()) activeProviders.push("treg");
+  if (process.env.HUNTER_API_KEY?.trim()) activeProviders.push("hunter_io");
+  if (process.env.SERPAPI_API_KEY?.trim()) activeProviders.push("serpapi");
+
   const directEmails = extractDirectEmailsFromDescription(jobDescription);
   const directContacts: EnrichedContact[] = directEmails.map((email, idx) => ({
     id: `jd-contact-${idx + 1}`,
@@ -271,9 +386,16 @@ export async function enrichCompanyContacts(
 
   // If the stored company name is still an opaque board ID and we couldn't resolve a real name/domain,
   // avoid querying or fabricating bogus emails like @a3c41b8b71eff8c4.com.
-  const isStillOpaque = /^[a-f0-9]{10,32}$/i.test(resolvedCompany) || resolvedCompany === "Confidential Employer";
+  const isStillOpaque =
+    /^[a-f0-9]{10,32}$/i.test(resolvedCompany) || resolvedCompany === "Confidential Employer";
   if (isStillOpaque) {
-    return directContacts;
+    return {
+      contacts: directContacts,
+      searchShortcuts,
+      companyLinkedInUrl,
+      resolvedCompanyName: resolvedCompany,
+      activeProviders,
+    };
   }
 
   const emailDomain = directEmails[0]?.split("@")[1];
@@ -284,21 +406,18 @@ export async function enrichCompanyContacts(
   const pattern = knownConfig ? knownConfig.pattern : "{first}.{last}";
   const source = knownConfig ? knownConfig.source : "pattern_inferred";
 
-  // Step 1: Discover LinkedIn profiles via Dorks (server-side SerpAPI when configured)
-  const discovered = await discoverKeyContacts(resolvedCompany, roleTitle);
+  // Step 1: Discover LinkedIn profiles via Treg or SerpAPI (plus optional Hunter domain search)
+  const [discovered, hunterContacts] = await Promise.all([
+    discoverKeyContacts(resolvedCompany, roleTitle),
+    fetchHunterDomainContacts(domain, resolvedCompany),
+  ]);
 
-  // Step 2: Enrich with inferred/verified emails
+  // Step 2: Enrich discovered LinkedIn contacts with pattern predictions (honest confidence tiers)
   const enrichedDorkContacts: EnrichedContact[] = discovered.map((contact, idx) => {
     const email = formatEmailWithPattern(contact.fullName, domain, pattern);
 
-    const isVerified = Boolean(knownConfig && knownConfig.source === "hunter_io" && idx === 0);
-    const confidenceTier: EmailConfidenceTier = isVerified
-      ? "verified"
-      : knownConfig
-      ? "high_confidence"
-      : "unverified";
-
-    const confidenceScore = isVerified ? 96 : knownConfig ? 88 : 65;
+    const confidenceTier: EmailConfidenceTier = knownConfig ? "high_confidence" : "unverified";
+    const confidenceScore = knownConfig ? 86 : 62;
 
     return {
       ...contact,
@@ -313,39 +432,75 @@ export async function enrichCompanyContacts(
   });
 
   const seenEmails = new Set(directContacts.map((c) => c.email.toLowerCase()));
-  return [
-    ...directContacts,
-    ...enrichedDorkContacts.filter((c) => !seenEmails.has(c.email.toLowerCase())),
-  ];
+  const combined: EnrichedContact[] = [...directContacts];
+  for (const c of [...hunterContacts, ...enrichedDorkContacts]) {
+    if (!seenEmails.has(c.email.toLowerCase())) {
+      seenEmails.add(c.email.toLowerCase());
+      combined.push(c);
+    }
+  }
+
+  return {
+    contacts: combined,
+    searchShortcuts,
+    companyLinkedInUrl,
+    resolvedCompanyName: resolvedCompany,
+    activeProviders,
+  };
 }
 
 /**
- * Generates an executive cold outreach email and a 300-char LinkedIn InMail note
+ * Enriches discovered contacts with direct JD emails and predicted corporate email addresses
+ */
+export async function enrichCompanyContacts(
+  companyName: string,
+  roleTitle: string,
+  jobDescription?: string
+): Promise<EnrichedContact[]> {
+  const bundle = await enrichCompanyContactsWithShortcuts(companyName, roleTitle, jobDescription);
+  return bundle.contacts;
+}
+
+export interface OutreachCandidateContext {
+  experienceYears?: number;
+  verifiedHighlight?: string;
+}
+
+/**
+ * Generates a grounded cold outreach email and a 300-char LinkedIn InMail note
+ * using only verified candidate skills and achievements (never fabricating tenure/metrics).
  */
 export function generateOutreachDraft(
   contact: EnrichedContact,
   roleTitle: string,
   candidateName: string,
-  topSkills: string[] = ["TypeScript", "Distributed Systems"]
+  topSkills: string[] = ["TypeScript", "Next.js"],
+  candidateContext?: OutreachCandidateContext
 ): OutreachDraft {
-  const firstName = contact.fullName.split(" ")[0];
-  const skillsList = topSkills.slice(0, 2).join(" & ");
+  const firstName = contact.fullName.split(" ")[0] || "there";
+  const primarySkill = topSkills[0] || "Full-Stack Engineering";
+  const skillsList = topSkills.slice(0, 3).join(", ") || primarySkill;
+  const yearsPhrase =
+    candidateContext?.experienceYears && candidateContext.experienceYears >= 1
+      ? `${candidateContext.experienceYears}+ years of `
+      : "";
+  const highlightSentence = candidateContext?.verifiedHighlight?.trim()
+    ? ` Most recently, I ${candidateContext.verifiedHighlight.trim().replace(/^[A-Z]/, (c) => c.toLowerCase()).replace(/\.$/, "")}.`
+    : "";
 
-  const coldEmailSubject = `${roleTitle} — ${candidateName} (Background in ${topSkills[0]})`;
+  const coldEmailSubject = `${roleTitle} — ${candidateName} (${primarySkill})`;
 
   const coldEmailBody = `Hi ${firstName},
 
-I noticed the ${roleTitle} opening on the ${contact.companyName} engineering team. Given your role as ${contact.title}, I wanted to reach out directly.
+I noticed the ${roleTitle} opening on the ${contact.companyName} team. Given your role as ${contact.title}, I wanted to reach out directly.
 
-Over the past 6+ years, my engineering work has centered on ${skillsList}, architecting high-throughput distributed infrastructure with sub-50ms latency. I've followed ${contact.companyName}'s recent scaling milestones and would welcome the chance to discuss how my background can immediately unblock your team's quarterly goals.
-
-I've submitted my application via your ATS portal and would appreciate 10 minutes to walk through your current systems architecture.
+My ${yearsPhrase}engineering work focuses on ${skillsList}.${highlightSentence} I've applied for the role and would appreciate 10 minutes to learn more about what your team is prioritizing right now.
 
 Best regards,
 ${candidateName}`;
 
   // LinkedIn InMail MUST strictly adhere to 300 character limit
-  const inMailRaw = `Hi ${firstName}, saw the ${roleTitle} role at ${contact.companyName}. With 6+ yrs in ${skillsList} building high-throughput systems, I'd love to connect and share how my background aligns with your team's roadmap. Submitted ATS application as well. Best, ${candidateName}`;
+  const inMailRaw = `Hi ${firstName}, I applied for the ${roleTitle} role at ${contact.companyName}. My work centers on ${skillsList}—would love to connect and share how my background aligns with your team's goals. Best, ${candidateName}`;
   const linkedInInMailNote = inMailRaw.length <= 295 ? inMailRaw : `${inMailRaw.slice(0, 290)}...`;
 
   return {

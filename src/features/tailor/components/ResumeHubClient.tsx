@@ -6,6 +6,7 @@ import {
   RiAddLine,
   RiBriefcaseLine,
   RiCheckLine,
+  RiDownloadLine,
   RiEditLine,
   RiFileTextLine,
   RiKanbanView,
@@ -29,6 +30,12 @@ import type {
   MasterResumeHealthSummary,
   QuickPickJob,
 } from "@/services/tailor/loadResumeHub";
+import {
+  condenseForOnePage,
+  countQuantifiedBullets,
+  evaluateResumeHireability,
+  type WeakBulletFlag,
+} from "@/services/parsing/hireabilityScorer";
 import type { PipelineApplication } from "@/features/applications/types";
 
 interface ResumeHubClientProps {
@@ -61,6 +68,74 @@ export function ResumeHubClient({
     initialMasterResume?.parsedData.location ?? ""
   );
   const [savingMaster, setSavingMaster] = useState(false);
+
+  // Resume Coach (Guided Bullet & Summary Rewriter) state
+  const [coachModalOpen, setCoachModalOpen] = useState(false);
+  const [selectedWeakBullet, setSelectedWeakBullet] = useState<WeakBulletFlag | null>(null);
+  const [metricContextDraft, setMetricContextDraft] = useState("");
+  const [coachLoading, setCoachLoading] = useState(false);
+  const [coachSuggestion, setCoachSuggestion] = useState<{
+    rewrittenBullet: string;
+    followUpQuestion?: string;
+    rationale: string;
+  } | null>(null);
+  const [summaryCoaching, setSummaryCoaching] = useState(false);
+
+  // Bulk Auto-Improve & Diff Preview state
+  const [bulkModalOpen, setBulkModalOpen] = useState(false);
+  const [bulkLoading, setBulkLoading] = useState(false);
+  const [bulkPreview, setBulkPreview] = useState<{
+    beforeScore: number;
+    beforeTier: string;
+    afterScore: number;
+    afterTier: string;
+    summaryChange: { before: string; after: string } | null;
+    hiddenRoles: Array<{ idx: number; company: string; title: string }>;
+    mergedRoleCount: number;
+    condensedExperience: MasterResumeHealthSummary["parsedData"]["experience"];
+    cleanedSkills: string[];
+    bulletRewrites: Array<{
+      roleIndex: number;
+      bulletIndex: number;
+      company: string;
+      roleTitle: string;
+      originalBullet: string;
+      rewrittenBullet: string;
+      followUpQuestion?: string;
+      rationale: string;
+    }>;
+    projectRewrites: Array<{
+      projectIndex: number;
+      name: string;
+      originalDescription: string;
+      rewrittenDescription: string;
+      rationale: string;
+    }>;
+  } | null>(null);
+  const [applySummaryChecked, setApplySummaryChecked] = useState(true);
+  const [applyCondenseChecked, setApplyCondenseChecked] = useState(true);
+  const [selectedBulletKeys, setSelectedBulletKeys] = useState<Record<string, boolean>>({});
+  const [selectedProjectKeys, setSelectedProjectKeys] = useState<Record<number, boolean>>({});
+  const [exportingMaster, setExportingMaster] = useState<"pdf" | "docx" | null>(null);
+
+  // Add Role / Project with AI Modal state
+  const [addEntryModalOpen, setAddEntryModalOpen] = useState(false);
+  const [entryType, setEntryType] = useState<"role" | "project">("project");
+  const [entryTitle, setEntryTitle] = useState("");
+  const [entryOrganization, setEntryOrganization] = useState("");
+  const [entryStartDate, setEntryStartDate] = useState("");
+  const [entryEndDate, setEntryEndDate] = useState("");
+  const [entryIsCurrent, setEntryIsCurrent] = useState(true);
+  const [entryUrl, setEntryUrl] = useState("");
+  const [entryRawNotes, setEntryRawNotes] = useState("");
+  const [draftingEntry, setDraftingEntry] = useState(false);
+  const [draftedEntryPreview, setDraftedEntryPreview] = useState<{
+    bullets?: string[];
+    description?: string;
+    technologies?: string[];
+    extractedSkills?: string[];
+    rationale: string;
+  } | null>(null);
 
   const openQuickEdit = () => {
     if (!masterResume) return;
@@ -96,10 +171,15 @@ export function ResumeHubClient({
       });
       if (!res.ok) throw new Error("Could not save master resume changes.");
 
+      const nextHireability = evaluateResumeHireability(updatedParsedData);
+      const { quantifiedBullets, totalBullets } = countQuantifiedBullets(updatedParsedData);
       setMasterResume({
         ...masterResume,
         updatedAt: new Date().toISOString(),
         parsedData: updatedParsedData,
+        hireability: nextHireability,
+        quantifiedBullets,
+        totalBullets,
       });
       setEditModalOpen(false);
       toast.success("Master Resume Updated", {
@@ -112,6 +192,534 @@ export function ResumeHubClient({
       });
     } finally {
       setSavingMaster(false);
+    }
+  };
+
+  const openCoachForBullet = (flag?: WeakBulletFlag) => {
+    const first = flag ?? masterResume?.hireability.weakBullets[0] ?? null;
+    setSelectedWeakBullet(first);
+    setMetricContextDraft("");
+    setCoachSuggestion(null);
+    setCoachModalOpen(true);
+  };
+
+  const handleRunBulletCoach = async () => {
+    if (!selectedWeakBullet) return;
+    setCoachLoading(true);
+    try {
+      const res = await fetch("/api/resumes/coach", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "bullet",
+          roleTitle: selectedWeakBullet.roleTitle,
+          company: selectedWeakBullet.company,
+          bullet: selectedWeakBullet.bullet,
+          metricContext: metricContextDraft.trim() || undefined,
+          parsedData: masterResume?.parsedData,
+        }),
+      });
+      const data = (await res.json()) as {
+        rewrittenBullet?: string;
+        followUpQuestion?: string;
+        rationale?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.rewrittenBullet) {
+        throw new Error(data.error || "Could not rewrite bullet.");
+      }
+      setCoachSuggestion({
+        rewrittenBullet: data.rewrittenBullet,
+        followUpQuestion: data.followUpQuestion,
+        rationale: data.rationale || "Improved action verb and clarity.",
+      });
+    } catch (err) {
+      toast.error("Coach Unavailable", {
+        description: err instanceof Error ? err.message : "Could not generate rewrite.",
+      });
+    } finally {
+      setCoachLoading(false);
+    }
+  };
+
+  const handleApplyCoachedBullet = async () => {
+    if (!masterResume || !selectedWeakBullet || !coachSuggestion) return;
+    const nextExperience = masterResume.parsedData.experience.map((exp, rIdx) => {
+      if (rIdx !== selectedWeakBullet.roleIndex) return exp;
+      return {
+        ...exp,
+        bullets: exp.bullets.map((b, bIdx) =>
+          bIdx === selectedWeakBullet.bulletIndex ? coachSuggestion.rewrittenBullet : b
+        ),
+      };
+    });
+    const updatedParsedData = {
+      ...masterResume.parsedData,
+      experience: nextExperience,
+    };
+
+    setSavingMaster(true);
+    try {
+      const res = await fetch("/api/resumes", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          resumeId: masterResume.id,
+          parsedData: updatedParsedData,
+        }),
+      });
+      if (!res.ok) throw new Error("Could not save updated bullet.");
+
+      const nextHireability = evaluateResumeHireability(updatedParsedData);
+      const { quantifiedBullets, totalBullets } = countQuantifiedBullets(updatedParsedData);
+      setMasterResume({
+        ...masterResume,
+        updatedAt: new Date().toISOString(),
+        parsedData: updatedParsedData,
+        hireability: nextHireability,
+        quantifiedBullets,
+        totalBullets,
+      });
+
+      const nextWeak = nextHireability.weakBullets[0] ?? null;
+      setSelectedWeakBullet(nextWeak);
+      setMetricContextDraft("");
+      setCoachSuggestion(null);
+      if (!nextWeak) setCoachModalOpen(false);
+      toast.success("Bullet Upgraded", {
+        description: `Hireability Rank updated to ${nextHireability.overallScore}/100 (${nextHireability.rankTier}).`,
+      });
+      router.refresh();
+    } catch {
+      toast.error("Save Failed", {
+        description: "Could not save bullet to Master Resume.",
+      });
+    } finally {
+      setSavingMaster(false);
+    }
+  };
+
+  const handleCondenseOnePage = async () => {
+    if (!masterResume) return;
+    const condensed = condenseForOnePage(masterResume.parsedData);
+    setSavingMaster(true);
+    try {
+      const res = await fetch("/api/resumes", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          resumeId: masterResume.id,
+          parsedData: condensed,
+        }),
+      });
+      if (!res.ok) throw new Error("Could not condense resume.");
+
+      const nextHireability = evaluateResumeHireability(condensed);
+      const { quantifiedBullets, totalBullets } = countQuantifiedBullets(condensed);
+      setMasterResume({
+        ...masterResume,
+        updatedAt: new Date().toISOString(),
+        parsedData: condensed,
+        hireability: nextHireability,
+        quantifiedBullets,
+        totalBullets,
+      });
+      toast.success("Focused for 1 Page", {
+        description: `Hidden older stub roles and cleaned skill qualifiers. Rank is now ${nextHireability.overallScore}/100.`,
+      });
+      router.refresh();
+    } catch {
+      toast.error("Update Failed", {
+        description: "Could not condense Master Resume.",
+      });
+    } finally {
+      setSavingMaster(false);
+    }
+  };
+
+  const handleAutoImproveAll = async () => {
+    if (!masterResume) return;
+    setBulkLoading(true);
+    try {
+      const res = await fetch("/api/resumes/coach", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "bulk",
+          parsedData: masterResume.parsedData,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Could not generate improvements.");
+      }
+
+      if (
+        data.alreadyOptimal ||
+        ((data.bulletRewrites?.length ?? 0) === 0 &&
+          (data.projectRewrites?.length ?? 0) === 0 &&
+          !data.summaryChange &&
+          (data.hiddenRoles?.length ?? 0) === 0 &&
+          (data.mergedRoleCount ?? 0) === 0)
+      ) {
+        toast.success("Optimal Resume Reached", {
+          description: `Your baseline scores ${data.beforeScore}/100 (${data.beforeTier}). No further rewrites needed—you're ready to tailor for jobs.`,
+        });
+        return;
+      }
+
+      const keys: Record<string, boolean> = {};
+      for (const rw of data.bulletRewrites ?? []) {
+        keys[`${rw.roleIndex}-${rw.bulletIndex}`] = true;
+      }
+      const projKeys: Record<number, boolean> = {};
+      for (const pr of data.projectRewrites ?? []) {
+        projKeys[pr.projectIndex] = true;
+      }
+
+      setBulkPreview({
+        beforeScore: data.beforeScore,
+        beforeTier: data.beforeTier,
+        afterScore: data.afterScore,
+        afterTier: data.afterTier,
+        summaryChange: data.summaryChange ?? null,
+        hiddenRoles: data.hiddenRoles ?? [],
+        mergedRoleCount: data.mergedRoleCount ?? 0,
+        condensedExperience: data.condensedExperience ?? masterResume.parsedData.experience,
+        cleanedSkills: data.cleanedSkills ?? masterResume.parsedData.skills,
+        bulletRewrites: data.bulletRewrites ?? [],
+        projectRewrites: data.projectRewrites ?? [],
+      });
+      setApplySummaryChecked(Boolean(data.summaryChange));
+      setApplyCondenseChecked(true);
+      setSelectedBulletKeys(keys);
+      setSelectedProjectKeys(projKeys);
+      setBulkModalOpen(true);
+    } catch (err) {
+      toast.error("Auto-Improve Unavailable", {
+        description: err instanceof Error ? err.message : "Could not generate resume improvements.",
+      });
+    } finally {
+      setBulkLoading(false);
+    }
+  };
+
+  const buildProposedParsedData = () => {
+    if (!masterResume || !bulkPreview) return null;
+
+    const baseExperience = applyCondenseChecked
+      ? bulkPreview.condensedExperience
+      : masterResume.parsedData.experience;
+
+    const nextExperience = baseExperience.map((exp, rIdx) => {
+      const nextBullets = exp.bullets.map((b, bIdx) => {
+        const key = `${rIdx}-${bIdx}`;
+        if (!selectedBulletKeys[key]) return b;
+        const match = bulkPreview.bulletRewrites.find(
+          (rw) => rw.roleIndex === rIdx && rw.bulletIndex === bIdx
+        );
+        return match ? match.rewrittenBullet : b;
+      });
+
+      return { ...exp, bullets: nextBullets };
+    });
+
+    const nextProjects = (masterResume.parsedData.projects ?? []).map((p, idx) => {
+      if (!selectedProjectKeys[idx]) return p;
+      const match = bulkPreview.projectRewrites.find((pr) => pr.projectIndex === idx);
+      return match ? { ...p, description: match.rewrittenDescription } : p;
+    });
+
+    return {
+      ...masterResume.parsedData,
+      summary:
+        applySummaryChecked && bulkPreview.summaryChange
+          ? bulkPreview.summaryChange.after
+          : masterResume.parsedData.summary,
+      skills: applyCondenseChecked
+        ? bulkPreview.cleanedSkills
+        : masterResume.parsedData.skills,
+      experience: nextExperience,
+      projects: nextProjects,
+    };
+  };
+
+  const liveBulkReport = (() => {
+    const proposed = buildProposedParsedData();
+    return proposed ? evaluateResumeHireability(proposed) : null;
+  })();
+
+  const handleApplyBulkImprovements = async () => {
+    const updatedParsedData = buildProposedParsedData();
+    if (!masterResume || !updatedParsedData) return;
+
+    setSavingMaster(true);
+    try {
+      const res = await fetch("/api/resumes", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          resumeId: masterResume.id,
+          parsedData: updatedParsedData,
+        }),
+      });
+      if (!res.ok) throw new Error("Could not save improvements.");
+
+      const nextHireability = evaluateResumeHireability(updatedParsedData);
+      const { quantifiedBullets, totalBullets } = countQuantifiedBullets(updatedParsedData);
+      setMasterResume({
+        ...masterResume,
+        updatedAt: new Date().toISOString(),
+        parsedData: updatedParsedData,
+        hireability: nextHireability,
+        quantifiedBullets,
+        totalBullets,
+      });
+      setBulkModalOpen(false);
+      toast.success("All Selected Improvements Applied", {
+        description: `Hireability Rank updated to ${nextHireability.overallScore}/100 (${nextHireability.rankTier}).`,
+      });
+      router.refresh();
+    } catch {
+      toast.error("Save Failed", {
+        description: "Could not save improvements to Master Resume.",
+      });
+    } finally {
+      setSavingMaster(false);
+    }
+  };
+
+  const handleDownloadMasterResume = async (format: "pdf" | "docx") => {
+    if (!masterResume) return;
+    setExportingMaster(format);
+    try {
+      const visibleRoles = (masterResume.parsedData.experience ?? []).filter((e) => !e.hidden);
+      const visibleProjects = (masterResume.parsedData.projects ?? []).filter((p) => !p.hidden);
+      const res = await fetch("/api/tailor/export", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fullName: masterResume.parsedData.fullName || masterResume.title,
+          email: masterResume.parsedData.email,
+          phone: masterResume.parsedData.phone,
+          location: masterResume.parsedData.location,
+          linkedinUrl: masterResume.parsedData.linkedinUrl,
+          summary: masterResume.parsedData.summary,
+          skills: masterResume.parsedData.skills ?? [],
+          projects: visibleProjects.map((p) => ({
+            name: p.name,
+            description: p.description,
+            technologies: p.technologies,
+            url: p.url,
+          })),
+          education: (masterResume.parsedData.education ?? []).map((ed) => ({
+            institution: ed.institution,
+            degree: ed.degree,
+            graduationYear: ed.graduationYear,
+          })),
+          tailoredRoles: visibleRoles.map((r) => ({
+            company: r.company,
+            title: r.title,
+            startDate: r.startDate,
+            endDate: r.endDate,
+            isCurrent: r.isCurrent,
+            bullets: r.bullets,
+          })),
+          format,
+        }),
+      });
+      if (!res.ok) throw new Error("Export failed.");
+
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const base = (masterResume.parsedData.fullName || "resume")
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, "-");
+      a.href = url;
+      a.download = `${base}-resume.${format}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+      toast.success(`Downloaded ${format.toUpperCase()}`, {
+        description: "Exported your active Master Resume in ATS-safe format.",
+      });
+    } catch {
+      toast.error("Download Failed", {
+        description: `Could not export ${format.toUpperCase()} resume.`,
+      });
+    } finally {
+      setExportingMaster(null);
+    }
+  };
+
+  const openAddEntryModal = (defaultType: "role" | "project" = "project") => {
+    setEntryType(defaultType);
+    setEntryTitle("");
+    setEntryOrganization("");
+    setEntryStartDate("");
+    setEntryEndDate("");
+    setEntryIsCurrent(true);
+    setEntryUrl("");
+    setEntryRawNotes("");
+    setDraftedEntryPreview(null);
+    setAddEntryModalOpen(true);
+  };
+
+  const handleDraftEntryWithAi = async () => {
+    if (!entryTitle.trim() || entryRawNotes.trim().length < 10) {
+      toast.error("More Detail Needed", {
+        description: "Enter a title and at least a short description of what you built or did.",
+      });
+      return;
+    }
+    setDraftingEntry(true);
+    try {
+      const res = await fetch("/api/resumes/coach", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "draft_entry",
+          entryType,
+          title: entryTitle.trim(),
+          organization: entryOrganization.trim() || undefined,
+          startDate: entryStartDate.trim() || undefined,
+          endDate: entryEndDate.trim() || undefined,
+          isCurrent: entryIsCurrent,
+          url: entryUrl.trim() || undefined,
+          rawNotes: entryRawNotes.trim(),
+          parsedData: masterResume?.parsedData,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Could not draft entry.");
+      }
+      setDraftedEntryPreview({
+        bullets: data.bullets,
+        description: data.description,
+        technologies: data.technologies,
+        extractedSkills: data.extractedSkills,
+        rationale: data.rationale || "Formatted with X-Y-Z structure.",
+      });
+    } catch (err) {
+      toast.error("AI Draft Unavailable", {
+        description: err instanceof Error ? err.message : "Could not draft resume entry.",
+      });
+    } finally {
+      setDraftingEntry(false);
+    }
+  };
+
+  const handleSaveNewEntry = async () => {
+    if (!masterResume || !draftedEntryPreview) return;
+
+    const existingSkills = masterResume.parsedData.skills ?? [];
+    const addedSkills =
+      entryType === "role"
+        ? draftedEntryPreview.extractedSkills ?? []
+        : draftedEntryPreview.technologies ?? [];
+    const mergedSkills = [...existingSkills];
+    for (const sk of addedSkills) {
+      if (!mergedSkills.some((e) => e.toLowerCase() === sk.toLowerCase())) {
+        mergedSkills.push(sk);
+      }
+    }
+
+    const updatedParsedData =
+      entryType === "role"
+        ? {
+            ...masterResume.parsedData,
+            skills: mergedSkills,
+            experience: [
+              {
+                company: entryOrganization.trim() || "Independent",
+                title: entryTitle.trim(),
+                startDate: entryStartDate.trim() || "January 2026",
+                endDate: entryIsCurrent ? undefined : entryEndDate.trim() || undefined,
+                isCurrent: entryIsCurrent,
+                bullets: draftedEntryPreview.bullets ?? [],
+              },
+              ...(masterResume.parsedData.experience ?? []),
+            ],
+          }
+        : {
+            ...masterResume.parsedData,
+            skills: mergedSkills,
+            projects: [
+              {
+                name: entryTitle.trim(),
+                description: draftedEntryPreview.description ?? "",
+                technologies: draftedEntryPreview.technologies ?? [],
+                url: entryUrl.trim() || undefined,
+              },
+              ...(masterResume.parsedData.projects ?? []),
+            ],
+          };
+
+    setSavingMaster(true);
+    try {
+      const res = await fetch("/api/resumes", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          resumeId: masterResume.id,
+          parsedData: updatedParsedData,
+        }),
+      });
+      if (!res.ok) throw new Error("Could not save new entry.");
+
+      const nextHireability = evaluateResumeHireability(updatedParsedData);
+      const { quantifiedBullets, totalBullets } = countQuantifiedBullets(updatedParsedData);
+      setMasterResume({
+        ...masterResume,
+        updatedAt: new Date().toISOString(),
+        parsedData: updatedParsedData,
+        hireability: nextHireability,
+        quantifiedBullets,
+        totalBullets,
+      });
+      setAddEntryModalOpen(false);
+      toast.success(entryType === "role" ? "Role Added" : "Project Added", {
+        description: `Hireability Rank updated to ${nextHireability.overallScore}/100 (${nextHireability.rankTier}).`,
+      });
+      router.refresh();
+    } catch {
+      toast.error("Save Failed", {
+        description: "Could not add entry to Master Resume.",
+      });
+    } finally {
+      setSavingMaster(false);
+    }
+  };
+
+  const handleDraftSummaryWithCoach = async () => {
+    if (!masterResume) return;
+    setSummaryCoaching(true);
+    try {
+      const res = await fetch("/api/resumes/coach", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "summary",
+          parsedData: masterResume.parsedData,
+        }),
+      });
+      const data = (await res.json()) as { rewrittenSummary?: string; error?: string };
+      if (!res.ok || !data.rewrittenSummary) {
+        throw new Error(data.error || "Could not draft summary.");
+      }
+      setSummaryDraft(data.rewrittenSummary);
+      toast.success("Summary Drafted", {
+        description: "Review and save your metric-backed summary.",
+      });
+    } catch (err) {
+      toast.error("Summary Coach Failed", {
+        description: err instanceof Error ? err.message : "Could not generate summary.",
+      });
+    } finally {
+      setSummaryCoaching(false);
     }
   };
 
@@ -195,28 +803,68 @@ export function ResumeHubClient({
                     color={masterResume.audit.isAtsCompliant ? "lime" : "yellow"}
                   >
                     {masterResume.audit.isAtsCompliant
-                      ? "ATS Format Compliant"
-                      : `${masterResume.audit.violations.length} format checks`}
+                      ? `ATS Readable (${masterResume.audit.formatComplianceScore}%)`
+                      : `${masterResume.audit.violations.length} ATS format checks`}
+                  </Chip>
+                  <Chip
+                    variant="caption"
+                    color={
+                      masterResume.hireability.overallScore >= 85
+                        ? "lime"
+                        : masterResume.hireability.overallScore >= 70
+                        ? "blue"
+                        : "yellow"
+                    }
+                  >
+                    {masterResume.hireability.rankTier} · {masterResume.hireability.overallScore}/100
                   </Chip>
                 </div>
                 <h3 className="text-title-2-medium">
                   {masterResume.parsedData.fullName || masterResume.title}
                 </h3>
                 <p className="text-body-2-regular text-text-secondary">
-                  {masterResume.parsedData.experience.length} roles ·{" "}
+                  {masterResume.parsedData.experience.length} roles (~
+                  {masterResume.hireability.estimatedYearsExperience} yrs) ·{" "}
                   {masterResume.parsedData.skills.length} skills ·{" "}
-                  {masterResume.quantifiedBullets}/{masterResume.totalBullets} bullets quantified
+                  {masterResume.quantifiedBullets}/{masterResume.totalBullets} bullets quantified ·{" "}
+                  {masterResume.hireability.recommendedPageCount}-page target
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="primary"
+                  leadingIcon={RiAddLine}
+                  className="min-h-11"
+                  onClick={() => openAddEntryModal("project")}
+                >
+                  Add Role / Project
+                </Button>
+                <Button
+                  variant="secondary"
+                  leadingIcon={RiDownloadLine}
+                  className="min-h-11"
+                  disabled={exportingMaster !== null}
+                  onClick={() => void handleDownloadMasterResume("pdf")}
+                >
+                  {exportingMaster === "pdf" ? "Exporting…" : "Download PDF"}
+                </Button>
+                <Button
+                  variant="secondary"
+                  leadingIcon={RiDownloadLine}
+                  className="min-h-11"
+                  disabled={exportingMaster !== null}
+                  onClick={() => void handleDownloadMasterResume("docx")}
+                >
+                  {exportingMaster === "docx" ? "Exporting…" : "Download DOCX"}
+                </Button>
                 <Button
                   variant="secondary"
                   leadingIcon={RiEditLine}
                   className="min-h-11"
                   onClick={openQuickEdit}
                 >
-                  Quick edit baseline
+                  Quick edit
                 </Button>
                 <ButtonLink
                   href="/dashboard/resume"
@@ -224,7 +872,7 @@ export function ResumeHubClient({
                   leadingIcon={RiUploadCloud2Line}
                   className="min-h-11"
                 >
-                  Full editor &amp; re-upload
+                  Full editor
                 </ButtonLink>
               </div>
             </div>
@@ -232,9 +880,37 @@ export function ResumeHubClient({
             <div className="mt-5 grid gap-4 lg:grid-cols-2">
               <div className="space-y-3">
                 <CompatibilityRating
-                  score={masterResume.audit.overallScore}
-                  label="Master ATS Health"
-                  explanation="Baseline score across format compliance, section completeness, date integrity, and contact details—independent of any single job."
+                  variant="breakdown"
+                  score={masterResume.hireability.overallScore}
+                  label={`Hireability Rank · ${masterResume.hireability.rankTier}`}
+                  explanation="Recruiter-readiness score based on quantified impact, action-verb strength, role depth, conciseness, and summary clarity—separate from ATS parseability."
+                  factors={[
+                    {
+                      label: "Impact & Metrics",
+                      value: masterResume.hireability.dimensions.quantifiedImpact,
+                      weight: "30%",
+                    },
+                    {
+                      label: "Bullet Strength",
+                      value: masterResume.hireability.dimensions.bulletStrength,
+                      weight: "20%",
+                    },
+                    {
+                      label: "Role & Project Depth",
+                      value: masterResume.hireability.dimensions.roleAndProjectDepth,
+                      weight: "20%",
+                    },
+                    {
+                      label: "Conciseness",
+                      value: masterResume.hireability.dimensions.concisenessAndFocus,
+                      weight: "15%",
+                    },
+                    {
+                      label: "Summary & Structure",
+                      value: masterResume.hireability.dimensions.summaryAndStructure,
+                      weight: "15%",
+                    },
+                  ]}
                 />
                 {masterResume.parsedData.summary && (
                   <p className="line-clamp-3 rounded-2xl border border-border-button-default bg-background-secondary-default p-3.5 text-body-2-regular text-text-secondary">
@@ -243,37 +919,87 @@ export function ResumeHubClient({
                 )}
               </div>
 
-              <div className="space-y-2.5 rounded-2xl border border-border-button-default bg-background-secondary-default p-4">
-                <p className="text-caption-1-semibold uppercase tracking-wide text-text-tertiary">
-                  Baseline checklist
-                </p>
-                <ul className="space-y-2 text-body-2-regular text-text-secondary">
-                  <li className="flex items-start gap-2">
-                    <RiCheckLine className="mt-0.5 size-4 shrink-0 text-foreground-icon-secondary" />
-                    <span>
-                      <strong>Contact info:</strong>{" "}
-                      {masterResume.audit.contactInfoValid.hasEmail &&
-                      masterResume.audit.contactInfoValid.hasPhone
-                        ? "Email and phone verified"
-                        : "Missing email or phone — update in baseline"}
-                    </span>
-                  </li>
-                  <li className="flex items-start gap-2">
-                    <RiCheckLine className="mt-0.5 size-4 shrink-0 text-foreground-icon-secondary" />
-                    <span>
-                      <strong>Quantified impact:</strong>{" "}
-                      {masterResume.quantifiedBullets} of {masterResume.totalBullets} experience bullets include numbers/metrics
-                    </span>
-                  </li>
-                  {masterResume.audit.violations.slice(0, 2).map((v) => (
-                    <li key={v.rule} className="flex items-start gap-2 text-text-primary">
-                      <RiSparklingLine className="mt-0.5 size-4 shrink-0 text-foreground-icon-secondary" />
+              <div className="flex flex-col justify-between gap-3 rounded-2xl border border-border-button-default bg-background-secondary-default p-4">
+                <div className="space-y-2.5">
+                  <p className="text-caption-1-semibold uppercase tracking-wide text-text-tertiary">
+                    Priority improvements to reach 85+
+                  </p>
+                  <ul className="space-y-2.5 text-body-2-regular text-text-secondary">
+                    <li className="flex items-start gap-2">
+                      <RiCheckLine className="mt-0.5 size-4 shrink-0 text-foreground-icon-secondary" />
                       <span>
-                        <strong>{v.rule}:</strong> {v.suggestion}
+                        <strong>ATS Parseability:</strong>{" "}
+                        {masterResume.audit.contactInfoValid.hasEmail &&
+                        masterResume.audit.contactInfoValid.hasPhone
+                          ? `Compliant (${masterResume.audit.formatComplianceScore}% readable) · Email & phone verified`
+                          : "Missing email or phone — update in baseline"}
                       </span>
                     </li>
-                  ))}
-                </ul>
+                    {masterResume.hireability.isOptimal ? (
+                      <li className="flex items-start gap-2 text-text-primary">
+                        <RiCheckLine className="mt-0.5 size-4 shrink-0 text-foreground-icon-secondary" />
+                        <span>
+                          <strong>Optimal Resume Reached:</strong> Your baseline hits{" "}
+                          {masterResume.hireability.overallScore}/100 ({masterResume.hireability.rankTier}
+                          ) with {masterResume.quantifiedBullets}/{masterResume.totalBullets} bullets
+                          quantified. Ready to tailor for specific jobs or download PDF/DOCX.
+                        </span>
+                      </li>
+                    ) : (
+                      masterResume.hireability.topFixes.slice(0, 4).map((fix) => (
+                        <li key={fix.id} className="flex items-start justify-between gap-2 text-text-primary">
+                          <div className="flex items-start gap-2">
+                            <RiSparklingLine className="mt-0.5 size-4 shrink-0 text-foreground-icon-secondary" />
+                            <span>
+                              <strong>{fix.title}:</strong>{" "}
+                              <span className="text-text-secondary">{fix.detail}</span>
+                            </span>
+                          </div>
+                          <Chip variant="caption" color="blue" className="shrink-0">
+                            +{fix.potentialGain} pts
+                          </Chip>
+                        </li>
+                      ))
+                    )}
+                  </ul>
+                </div>
+
+                {!masterResume.hireability.isOptimal &&
+                  (masterResume.hireability.weakBullets.length > 0 ||
+                    masterResume.hireability.topFixes.length > 0) && (
+                  <div className="flex flex-wrap gap-2 border-t border-separator-border pt-3">
+                    <Button
+                      variant="primary"
+                      leadingIcon={RiSparklingLine}
+                      className="min-h-11 flex-1 sm:flex-initial"
+                      disabled={bulkLoading}
+                      onClick={() => void handleAutoImproveAll()}
+                    >
+                      {bulkLoading ? "Preparing preview…" : "Auto-Improve All & Preview"}
+                    </Button>
+                    {masterResume.hireability.weakBullets.length > 0 && (
+                      <Button
+                        variant="secondary"
+                        className="min-h-11"
+                        onClick={() => openCoachForBullet()}
+                      >
+                        Coach 1-by-1 ({masterResume.hireability.weakBullets.length})
+                      </Button>
+                    )}
+                    {masterResume.hireability.topFixes.some(
+                      (f) => f.id === "trim-to-one-page" || f.id === "remove-skill-qualifiers"
+                    ) && (
+                      <Button
+                        variant="secondary"
+                        className="min-h-11"
+                        disabled={savingMaster}
+                        onClick={() => void handleCondenseOnePage()}
+                      >
+                        {savingMaster ? "Optimizing…" : "Optimize for 1 page"}
+                      </Button>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -412,12 +1138,25 @@ export function ResumeHubClient({
                 />
               </div>
               <div>
-                <label
-                  htmlFor="master-summary"
-                  className="mb-1.5 block text-caption-1-semibold text-text-secondary"
-                >
-                  Professional summary
-                </label>
+                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    htmlFor="master-summary"
+                    className="block text-caption-1-semibold text-text-secondary"
+                  >
+                    Professional summary
+                  </label>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="small"
+                    leadingIcon={RiSparklingLine}
+                    className="min-h-11 sm:min-h-9"
+                    disabled={summaryCoaching}
+                    onClick={() => void handleDraftSummaryWithCoach()}
+                  >
+                    {summaryCoaching ? "Drafting…" : "Draft metric-backed summary"}
+                  </Button>
+                </div>
                 <textarea
                   id="master-summary"
                   rows={5}
@@ -514,10 +1253,572 @@ export function ResumeHubClient({
         )}
       </Modal>
 
+      {/* Bulk Auto-Improve Review & Diff Preview Modal */}
+      <Modal isOpen={bulkModalOpen} onOpenChange={setBulkModalOpen} size="lg">
+        {({ close }) => (
+          <>
+            <ModalHeader
+              icon={RiSparklingLine}
+              title="Review Proposed Resume Improvements"
+              description="Preview every change before saving. Uncheck anything you want to keep as-is."
+            />
+            <ModalBody className="max-h-[65vh] space-y-4 overflow-y-auto pr-1">
+              {bulkPreview && (
+                <>
+                  {/* Before -> After Score Preview */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border-button-default bg-background-secondary-default p-4">
+                    <div>
+                      <p className="text-caption-1-semibold uppercase tracking-wide text-text-tertiary">
+                        Projected Hireability Rank
+                      </p>
+                      <p className="mt-0.5 text-body-regular text-text-primary">
+                        <strong>{bulkPreview.beforeScore}/100</strong> ({bulkPreview.beforeTier}) →{" "}
+                        <strong>{liveBulkReport?.overallScore ?? bulkPreview.afterScore}/100</strong> (
+                        {liveBulkReport?.rankTier ?? bulkPreview.afterTier})
+                      </p>
+                    </div>
+                    <Chip variant="caption" color="lime">
+                      +{Math.max(0, (liveBulkReport?.overallScore ?? bulkPreview.afterScore) - bulkPreview.beforeScore)} pts projected
+                    </Chip>
+                  </div>
+
+                  {/* Summary Diff */}
+                  {bulkPreview.summaryChange && (
+                    <label className="block cursor-pointer space-y-2 rounded-2xl border border-border-button-default bg-background-primary-default p-4">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={applySummaryChecked}
+                          onChange={(e) => setApplySummaryChecked(e.target.checked)}
+                          className="size-4 accent-current"
+                        />
+                        <span className="text-caption-1-semibold uppercase tracking-wide text-text-secondary">
+                          Upgrade Professional Summary
+                        </span>
+                      </div>
+                      {bulkPreview.summaryChange.before && (
+                        <p className="text-body-2-regular text-text-tertiary line-through">
+                          {bulkPreview.summaryChange.before}
+                        </p>
+                      )}
+                      <p className="text-body-2-regular text-text-primary">
+                        {bulkPreview.summaryChange.after}
+                      </p>
+                    </label>
+                  )}
+
+                  {/* 1-Page Condense, Merged Roles & Skill Qualifiers */}
+                  {(bulkPreview.hiddenRoles.length > 0 || bulkPreview.mergedRoleCount > 0) && (
+                    <label className="block cursor-pointer space-y-1.5 rounded-2xl border border-border-button-default bg-background-primary-default p-4">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={applyCondenseChecked}
+                          onChange={(e) => setApplyCondenseChecked(e.target.checked)}
+                          className="size-4 accent-current"
+                        />
+                        <span className="text-caption-1-semibold uppercase tracking-wide text-text-secondary">
+                          1-Page Focus &amp; Role Consolidation
+                        </span>
+                      </div>
+                      {bulkPreview.mergedRoleCount > 0 && (
+                        <p className="text-body-2-regular text-text-secondary">
+                          Merged {bulkPreview.mergedRoleCount} split role
+                          {bulkPreview.mergedRoleCount === 1 ? "" : "s"} from the same organization into unified multi-bullet entries.
+                        </p>
+                      )}
+                      {bulkPreview.hiddenRoles.length > 0 && (
+                        <p className="text-body-2-regular text-text-secondary">
+                          Hidden from active 1-page view (kept safely in Master Resume):{" "}
+                          {bulkPreview.hiddenRoles.map((r) => `${r.title} (${r.company})`).join(", ")}
+                        </p>
+                      )}
+                    </label>
+                  )}
+
+                  {/* Bullet-by-Bullet Diffs */}
+                  {bulkPreview.bulletRewrites.length > 0 && (
+                    <div className="space-y-2.5">
+                      <p className="text-caption-1-semibold uppercase tracking-wide text-text-tertiary">
+                        Bullet Upgrades ({bulkPreview.bulletRewrites.length})
+                      </p>
+                      {bulkPreview.bulletRewrites.map((rw) => {
+                        const key = `${rw.roleIndex}-${rw.bulletIndex}`;
+                        return (
+                          <label
+                            key={key}
+                            className="block cursor-pointer space-y-1.5 rounded-2xl border border-border-button-default bg-background-primary-default p-3.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(selectedBulletKeys[key])}
+                                  onChange={(e) =>
+                                    setSelectedBulletKeys((prev) => ({
+                                      ...prev,
+                                      [key]: e.target.checked,
+                                    }))
+                                  }
+                                  className="size-4 accent-current"
+                                />
+                                <span className="text-caption-1-semibold text-text-secondary">
+                                  {rw.roleTitle} · {rw.company}
+                                </span>
+                              </div>
+                            </div>
+                            <p className="text-body-2-regular text-text-tertiary line-through">
+                              {rw.originalBullet}
+                            </p>
+                            <textarea
+                              rows={2}
+                              value={rw.rewrittenBullet}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setBulkPreview((prev) =>
+                                  prev
+                                    ? {
+                                        ...prev,
+                                        bulletRewrites: prev.bulletRewrites.map((item) =>
+                                          item.roleIndex === rw.roleIndex &&
+                                          item.bulletIndex === rw.bulletIndex
+                                            ? { ...item, rewrittenBullet: val }
+                                            : item
+                                        ),
+                                      }
+                                    : prev
+                                );
+                              }}
+                              className="w-full rounded-xl border border-border-button-default bg-background-secondary-default px-3 py-2 text-body-2-regular text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                            />
+                            <p className="text-caption-1-regular text-text-secondary">
+                              {rw.rationale}
+                            </p>
+                            {rw.followUpQuestion && (
+                              <p className="text-caption-1-regular text-text-tertiary">
+                                Optional metric tip: {rw.followUpQuestion}
+                              </p>
+                            )}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Project Upgrades */}
+                  {bulkPreview.projectRewrites.length > 0 && (
+                    <div className="space-y-2.5">
+                      <p className="text-caption-1-semibold uppercase tracking-wide text-text-tertiary">
+                        Project Upgrades ({bulkPreview.projectRewrites.length})
+                      </p>
+                      {bulkPreview.projectRewrites.map((pr) => (
+                        <label
+                          key={pr.projectIndex}
+                          className="block cursor-pointer space-y-1.5 rounded-2xl border border-border-button-default bg-background-primary-default p-3.5"
+                        >
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(selectedProjectKeys[pr.projectIndex])}
+                              onChange={(e) =>
+                                setSelectedProjectKeys((prev) => ({
+                                  ...prev,
+                                  [pr.projectIndex]: e.target.checked,
+                                }))
+                              }
+                              className="size-4 accent-current"
+                            />
+                            <span className="text-caption-1-semibold text-text-secondary">
+                              {pr.name}
+                            </span>
+                          </div>
+                          <p className="text-body-2-regular text-text-tertiary line-through">
+                            {pr.originalDescription}
+                          </p>
+                          <p className="text-body-2-regular text-text-primary">
+                            {pr.rewrittenDescription}
+                          </p>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+            </ModalBody>
+            <ModalFooter className="flex flex-wrap items-center justify-end gap-2">
+              <Button variant="secondary" className="min-h-11" onClick={() => close()}>
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                leadingIcon={RiCheckLine}
+                className="min-h-11"
+                disabled={savingMaster}
+                onClick={() => void handleApplyBulkImprovements()}
+              >
+                {savingMaster ? "Applying…" : "Apply Selected Changes"}
+              </Button>
+            </ModalFooter>
+          </>
+        )}
+      </Modal>
+
+      {/* Add Role / Project with AI Modal */}
+      <Modal isOpen={addEntryModalOpen} onOpenChange={setAddEntryModalOpen} size="lg">
+        {({ close }) => (
+          <>
+            <ModalHeader
+              icon={RiSparklingLine}
+              title="Add Role or Project with AI"
+              description="Describe what you built or worked on in plain English—AI formats it into recruiter-ready X-Y-Z bullets."
+            />
+            <ModalBody className="max-h-[65vh] space-y-4 overflow-y-auto pr-1">
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant={entryType === "project" ? "primary" : "secondary"}
+                  size="small"
+                  className="min-h-11 flex-1"
+                  onClick={() => {
+                    setEntryType("project");
+                    setDraftedEntryPreview(null);
+                  }}
+                >
+                  Project
+                </Button>
+                <Button
+                  type="button"
+                  variant={entryType === "role" ? "primary" : "secondary"}
+                  size="small"
+                  className="min-h-11 flex-1"
+                  onClick={() => {
+                    setEntryType("role");
+                    setDraftedEntryPreview(null);
+                  }}
+                >
+                  Work Role
+                </Button>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="entry-title"
+                    className="mb-1.5 block text-caption-1-semibold text-text-secondary"
+                  >
+                    {entryType === "role" ? "Role Title" : "Project Name"}
+                  </label>
+                  <Input
+                    id="entry-title"
+                    placeholder={entryType === "role" ? "Full-Stack Developer" : "HuntDeck"}
+                    value={entryTitle}
+                    onChange={setEntryTitle}
+                  />
+                </div>
+                {entryType === "role" ? (
+                  <div>
+                    <label
+                      htmlFor="entry-org"
+                      className="mb-1.5 block text-caption-1-semibold text-text-secondary"
+                    >
+                      Company / Organization
+                    </label>
+                    <Input
+                      id="entry-org"
+                      placeholder="Acme Corp"
+                      value={entryOrganization}
+                      onChange={setEntryOrganization}
+                    />
+                  </div>
+                ) : (
+                  <div>
+                    <label
+                      htmlFor="entry-url"
+                      className="mb-1.5 block text-caption-1-semibold text-text-secondary"
+                    >
+                      Project URL (optional)
+                    </label>
+                    <Input
+                      id="entry-url"
+                      placeholder="https://hunt-deck.dominionsamuelola.workers.dev"
+                      value={entryUrl}
+                      onChange={setEntryUrl}
+                    />
+                  </div>
+                )}
+              </div>
+
+              {entryType === "role" && (
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div>
+                    <label
+                      htmlFor="entry-start"
+                      className="mb-1.5 block text-caption-1-semibold text-text-secondary"
+                    >
+                      Start Date
+                    </label>
+                    <Input
+                      id="entry-start"
+                      placeholder="January 2026"
+                      value={entryStartDate}
+                      onChange={setEntryStartDate}
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="entry-end"
+                      className="mb-1.5 block text-caption-1-semibold text-text-secondary"
+                    >
+                      End Date
+                    </label>
+                    <Input
+                      id="entry-end"
+                      placeholder="Present"
+                      isDisabled={entryIsCurrent}
+                      value={entryIsCurrent ? "Present" : entryEndDate}
+                      onChange={setEntryEndDate}
+                    />
+                  </div>
+                  <label className="flex min-h-11 cursor-pointer items-center gap-2 self-end pb-1 text-body-2-regular text-text-secondary">
+                    <input
+                      type="checkbox"
+                      checked={entryIsCurrent}
+                      onChange={(e) => setEntryIsCurrent(e.target.checked)}
+                      className="size-4 accent-current"
+                    />
+                    Current role
+                  </label>
+                </div>
+              )}
+
+              <div>
+                <label
+                  htmlFor="entry-notes"
+                  className="mb-1.5 block text-caption-1-semibold text-text-secondary"
+                >
+                  Describe what you built, tools used, and any measurable results
+                </label>
+                <textarea
+                  id="entry-notes"
+                  rows={4}
+                  placeholder="e.g. Built HuntDeck, an AI job search platform using Next.js, TypeScript, Prisma, PostgreSQL, Redis/BullMQ, and Cloudflare Workers. Implemented a 5-dimension Hireability scorer, PDF/DOCX export, and 3-pass ATS tailoring..."
+                  value={entryRawNotes}
+                  onChange={(e) => setEntryRawNotes(e.target.value)}
+                  className="w-full rounded-xl border border-border-button-default bg-background-primary-default px-3.5 py-2.5 text-body-regular text-text-primary placeholder:text-text-placeholder focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                />
+              </div>
+
+              <Button
+                variant="primary"
+                leadingIcon={RiSparklingLine}
+                className="min-h-11"
+                disabled={draftingEntry}
+                onClick={() => void handleDraftEntryWithAi()}
+              >
+                {draftingEntry ? "Drafting with AI…" : "Draft with AI"}
+              </Button>
+
+              {draftedEntryPreview && (
+                <div className="space-y-3 rounded-2xl border border-border-button-default bg-background-secondary-default p-4">
+                  <p className="text-caption-1-semibold uppercase tracking-wide text-text-tertiary">
+                    AI-Formatted Preview (Editable)
+                  </p>
+                  {entryType === "role" && draftedEntryPreview.bullets ? (
+                    <div className="space-y-2">
+                      {draftedEntryPreview.bullets.map((b, idx) => (
+                        <textarea
+                          key={idx}
+                          rows={2}
+                          value={b}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setDraftedEntryPreview((prev) =>
+                              prev && prev.bullets
+                                ? {
+                                    ...prev,
+                                    bullets: prev.bullets.map((item, i) =>
+                                      i === idx ? val : item
+                                    ),
+                                  }
+                                : prev
+                            );
+                          }}
+                          className="w-full rounded-xl border border-border-button-default bg-background-primary-default px-3 py-2 text-body-2-regular text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    <textarea
+                      rows={3}
+                      value={draftedEntryPreview.description ?? ""}
+                      onChange={(e) =>
+                        setDraftedEntryPreview((prev) =>
+                          prev ? { ...prev, description: e.target.value } : prev
+                        )
+                      }
+                      className="w-full rounded-xl border border-border-button-default bg-background-primary-default px-3 py-2 text-body-2-regular text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                    />
+                  )}
+                  <p className="text-caption-1-regular text-text-secondary">
+                    {draftedEntryPreview.rationale}
+                  </p>
+                </div>
+              )}
+            </ModalBody>
+            <ModalFooter className="flex flex-wrap items-center justify-end gap-2">
+              <Button variant="secondary" className="min-h-11" onClick={() => close()}>
+                Cancel
+              </Button>
+              {draftedEntryPreview && (
+                <Button
+                  variant="primary"
+                  leadingIcon={RiCheckLine}
+                  className="min-h-11"
+                  disabled={savingMaster}
+                  onClick={() => void handleSaveNewEntry()}
+                >
+                  {savingMaster ? "Saving…" : "Add to Master Resume"}
+                </Button>
+              )}
+            </ModalFooter>
+          </>
+        )}
+      </Modal>
+
       <ImportExternalJobModal
         isOpen={importModalOpen}
         onOpenChange={setImportModalOpen}
       />
+
+      {/* Guided Resume Bullet Coach Modal */}
+      <Modal isOpen={coachModalOpen} onOpenChange={setCoachModalOpen} size="lg">
+        {({ close }) => (
+          <>
+            <ModalHeader
+              icon={RiSparklingLine}
+              title="Upgrade Weak Bullets (X-Y-Z Coach)"
+              description="Turn task descriptions into recruiter-ready impact bullets without inventing fake metrics."
+            />
+            <ModalBody className="space-y-4">
+              {masterResume && masterResume.hireability.weakBullets.length > 0 ? (
+                <>
+                  <div className="space-y-1.5">
+                    <p className="text-caption-1-semibold uppercase tracking-wide text-text-tertiary">
+                      Flagged bullets ({masterResume.hireability.weakBullets.length})
+                    </p>
+                    <div className="flex max-h-36 flex-col gap-1.5 overflow-y-auto pr-1">
+                      {masterResume.hireability.weakBullets.slice(0, 6).map((item) => {
+                        const isSelected =
+                          selectedWeakBullet?.roleIndex === item.roleIndex &&
+                          selectedWeakBullet?.bulletIndex === item.bulletIndex;
+                        return (
+                          <button
+                            key={`${item.roleIndex}-${item.bulletIndex}`}
+                            type="button"
+                            onClick={() => {
+                              setSelectedWeakBullet(item);
+                              setCoachSuggestion(null);
+                            }}
+                            className={`min-h-11 rounded-xl border p-2.5 text-start transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring ${
+                              isSelected
+                                ? "border-border-focus-ring bg-background-secondary-default"
+                                : "border-border-button-default bg-background-primary-default hover:bg-background-secondary-hover"
+                            }`}
+                          >
+                            <p className="text-caption-1-semibold text-text-secondary">
+                              {item.roleTitle} · {item.company}
+                            </p>
+                            <p className="line-clamp-1 text-body-2-regular text-text-primary">
+                              {item.bullet}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {selectedWeakBullet && (
+                    <div className="space-y-3 rounded-2xl border border-border-button-default bg-background-secondary-default p-4">
+                      <div>
+                        <p className="text-caption-1-semibold text-text-tertiary">
+                          Why it was flagged
+                        </p>
+                        <p className="text-body-2-regular text-text-secondary">
+                          {selectedWeakBullet.reason}
+                        </p>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="coach-metric-context"
+                          className="mb-1.5 block text-caption-1-semibold text-text-secondary"
+                        >
+                          Add real scale or result (optional — e.g. 3 stores, 45% faster, 200+ users)
+                        </label>
+                        <Input
+                          id="coach-metric-context"
+                          placeholder="e.g. Containerized 3 services; cut local setup to 1 command"
+                          value={metricContextDraft}
+                          onChange={setMetricContextDraft}
+                        />
+                      </div>
+
+                      <Button
+                        variant="primary"
+                        leadingIcon={RiSparklingLine}
+                        className="min-h-11"
+                        disabled={coachLoading}
+                        onClick={() => void handleRunBulletCoach()}
+                      >
+                        {coachLoading ? "Rewriting…" : "Rewrite with AI"}
+                      </Button>
+
+                      {coachSuggestion && (
+                        <div className="space-y-2 rounded-xl border border-border-button-default bg-background-primary-default p-3.5">
+                          <p className="text-caption-1-semibold uppercase tracking-wide text-text-tertiary">
+                            Suggested X-Y-Z Bullet
+                          </p>
+                          <p className="text-body-regular text-text-primary">
+                            {coachSuggestion.rewrittenBullet}
+                          </p>
+                          <p className="text-caption-1-regular text-text-secondary">
+                            {coachSuggestion.rationale}
+                          </p>
+                          {coachSuggestion.followUpQuestion && (
+                            <p className="text-caption-1-regular text-text-tertiary">
+                              Tip to add a metric: {coachSuggestion.followUpQuestion}
+                            </p>
+                          )}
+                          <div className="pt-1">
+                            <Button
+                              variant="primary"
+                              leadingIcon={RiCheckLine}
+                              className="min-h-11"
+                              disabled={savingMaster}
+                              onClick={() => void handleApplyCoachedBullet()}
+                            >
+                              {savingMaster ? "Saving…" : "Apply to Master Resume"}
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <p className="text-body-regular text-text-secondary">
+                  All experience bullets look strong and quantified.
+                </p>
+              )}
+            </ModalBody>
+            <ModalFooter>
+              <Button variant="secondary" className="min-h-11" onClick={() => close()}>
+                Close
+              </Button>
+            </ModalFooter>
+          </>
+        )}
+      </Modal>
     </div>
   );
 }

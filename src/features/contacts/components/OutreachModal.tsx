@@ -16,12 +16,20 @@ import { generateOutreachDraft } from "@/services/contacts/contactIntelligenceSe
 interface OutreachModalProps {
   contact: EnrichedContact | null;
   roleTitle: string;
+  candidateName?: string;
+  candidateSkills?: string[];
+  experienceYears?: number;
+  verifiedHighlight?: string;
   onClose: () => void;
 }
 
 export function OutreachModal({
   contact,
   roleTitle,
+  candidateName = "Candidate",
+  candidateSkills,
+  experienceYears,
+  verifiedHighlight,
   onClose,
 }: OutreachModalProps) {
   const [activeTab, setActiveTab] = useState<"email" | "inmail">("email");
@@ -32,8 +40,12 @@ export function OutreachModal({
   const draft: OutreachDraft = generateOutreachDraft(
     contact,
     roleTitle,
-    "Alex Rivera",
-    ["TypeScript", "Distributed Systems"]
+    candidateName,
+    candidateSkills && candidateSkills.length > 0 ? candidateSkills : ["TypeScript", "Next.js"],
+    {
+      experienceYears,
+      verifiedHighlight,
+    }
   );
 
   const handleCopyEmail = () => {

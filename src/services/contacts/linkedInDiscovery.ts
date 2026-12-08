@@ -28,6 +28,164 @@ export interface DiscoveredContact {
   summarySnippet: string;
 }
 
+export interface PeopleSearchShortcut {
+  id: string;
+  label: string;
+  roleType: ContactRoleType;
+  description: string;
+  linkedInSearchUrl: string;
+  googleXrayUrl: string;
+}
+
+/**
+ * Generates direct 1-click LinkedIn People Search & Google X-Ray URLs
+ * so users can always find real employees to message even without paid search keys.
+ */
+export function buildPeopleSearchShortcuts(
+  companyName: string,
+  roleTitle: string
+): PeopleSearchShortcut[] {
+  const cleanCompany = companyName.trim();
+  const isOpaque =
+    !cleanCompany ||
+    /^[a-f0-9]{10,32}$/i.test(cleanCompany) ||
+    /^[0-9]+$/.test(cleanCompany) ||
+    cleanCompany.toLowerCase() === "confidential employer";
+  if (isOpaque) return [];
+
+  const roleFocus = roleTitle
+    .replace(/\b(senior|staff|principal|junior|mid|lead|ii|iii)\b/gi, "")
+    .trim() || "Engineering";
+
+  const makeShortcut = (
+    id: string,
+    label: string,
+    roleType: ContactRoleType,
+    description: string,
+    keywords: string,
+    xrayTitleClause: string
+  ): PeopleSearchShortcut => ({
+    id,
+    label,
+    roleType,
+    description,
+    linkedInSearchUrl: `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(
+      `${keywords} ${cleanCompany}`
+    )}`,
+    googleXrayUrl: `https://www.google.com/search?q=${encodeURIComponent(
+      `site:linkedin.com/in "${cleanCompany}" ${xrayTitleClause}`
+    )}`,
+  });
+
+  return [
+    makeShortcut(
+      "hiring-manager",
+      "Hiring Managers",
+      "hiring_manager",
+      `Engineering Managers & Directors at ${cleanCompany}`,
+      `Engineering Manager ${roleFocus}`,
+      '("Engineering Manager" OR "Director of Engineering" OR "Head of Engineering")'
+    ),
+    makeShortcut(
+      "team-lead",
+      "Team Leads & Senior Peers",
+      "team_lead",
+      `Staff/Lead Engineers who can refer you internally`,
+      `Lead ${roleFocus}`,
+      '("Staff Engineer" OR "Tech Lead" OR "Principal Engineer")'
+    ),
+    makeShortcut(
+      "recruiter",
+      "Technical Recruiters",
+      "recruiter",
+      `Recruiters & Talent Partners hiring for ${roleTitle}`,
+      `Technical Recruiter`,
+      '("Technical Recruiter" OR "Talent Acquisition" OR "Recruiting")'
+    ),
+  ];
+}
+
+interface TregPersonItem {
+  full_name?: string;
+  name?: string;
+  title?: string;
+  headline?: string;
+  linkedin_url?: string;
+  url?: string;
+  snippet?: string;
+}
+
+/**
+ * Optional Treg (https://treg.to / https://github.com/superdesigndev/treg)
+ * pay-per-call people search gateway. Only runs when TREG_API_KEY is configured.
+ * Uses Treg's real call contract: POST https://treg.to/call/<endpoint-id> with X-Treg-Token.
+ */
+async function discoverViaTreg(
+  companyName: string,
+  roleTitle: string
+): Promise<DiscoveredContact[]> {
+  const apiKey = process.env.TREG_API_KEY?.trim();
+  if (!apiKey) return [];
+
+  const baseUrl = (process.env.TREG_BASE_URL || "https://treg.to").replace(/\/+$/, "");
+  // Pick your exact endpoint ID from https://treg.to/catalog/search?q=people (or apollo/hunter)
+  const endpointId = process.env.TREG_PEOPLE_SEARCH_TOOL?.trim();
+  if (!endpointId) return [];
+
+  try {
+    const res = await fetch(`${baseUrl}/call/${encodeURIComponent(endpointId)}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Treg-Token": apiKey,
+        "X-Treg-Route-Max-Cost": process.env.TREG_MAX_COST_USD || "0.05",
+      },
+      body: JSON.stringify({
+        company: companyName,
+        q: `${roleTitle} ${companyName}`,
+        titles: ["Engineering Manager", "Tech Lead", "Technical Recruiter", "VP of Engineering"],
+        limit: 6,
+      }),
+    });
+
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      results?: TregPersonItem[];
+      people?: TregPersonItem[];
+      data?: { people?: TregPersonItem[]; results?: TregPersonItem[] };
+    };
+    const items = data.results ?? data.people ?? data.data?.people ?? data.data?.results ?? [];
+
+    return items
+      .filter((item) => Boolean(item.full_name || item.name))
+      .slice(0, 6)
+      .map((item) => {
+        const fullName = (item.full_name || item.name || "Hiring Lead").trim();
+        const title = (item.title || item.headline || "Engineering Lead").trim();
+        const tLower = title.toLowerCase();
+        const roleType: ContactRoleType = tLower.includes("recruiter") || tLower.includes("talent")
+          ? "recruiter"
+          : tLower.includes("cto") || tLower.includes("vp") || tLower.includes("chief")
+          ? "executive"
+          : tLower.includes("manager") || tLower.includes("director") || tLower.includes("head")
+          ? "hiring_manager"
+          : "team_lead";
+
+        return {
+          fullName,
+          title,
+          companyName,
+          linkedinUrl: item.linkedin_url || item.url || "",
+          roleType,
+          department: roleType === "recruiter" ? "Talent" : "Engineering",
+          summarySnippet: item.snippet || `${title} at ${companyName}`,
+        };
+      });
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Parses full name and title from standard LinkedIn search snippet format:
  * "First Last - Job Title - Company Name | LinkedIn"
@@ -88,12 +246,18 @@ export function parseLinkedInSnippet(
 }
 
 /**
- * Discovers likely hiring managers and referral contacts for a target company and role
+ * Discovers likely hiring managers and referral contacts for a target company and role.
+ * Prefers Treg unified gateway (TREG_API_KEY) when configured, then SerpAPI Google Dorks.
  */
 export async function discoverKeyContacts(
   companyName: string,
   roleTitle: string
 ): Promise<DiscoveredContact[]> {
+  const tregContacts = await discoverViaTreg(companyName, roleTitle);
+  if (tregContacts.length > 0) {
+    return tregContacts;
+  }
+
   const querySet = buildDorkQuerySet({
     companyName,
     roleTitle,

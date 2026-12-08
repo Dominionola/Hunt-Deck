@@ -243,9 +243,24 @@ describe("Phase 4: Google Dork Crawler & Contact Intelligence", () => {
       assert.strictEqual(resolveDisplayCompanyName("a3c41b8b71eff8c4", jd), "Acme Cloud");
       assert.deepStrictEqual(extractDirectEmailsFromDescription(jd), ["jane.doe@acmecloud.io"]);
 
-      // Test extra pattern heuristics
+      // Test extra pattern heuristics & regression guards against /jobs/ IDs and lowercase fragments
       const hiringJd = "Ivanti is looking for a Full-Stack Web Developer. Email talent@ivanti.com for questions.";
       assert.strictEqual(resolveDisplayCompanyName("a3c41b8b71eff8c4", hiringJd), "Ivanti");
+      assert.strictEqual(
+        resolveDisplayCompanyName("a3c41b8b71eff8c4/jobs/8019634003", hiringJd),
+        "Ivanti"
+      );
+
+      const ivantiAboutOnlyJd =
+        "About Us Ivanti empowers organisations to manage technology smarter. We deliver better outcomes at scale for customers around the world.";
+      assert.strictEqual(
+        resolveDisplayCompanyName("https://job-boards.greenhouse.io/a3c41b8b71eff8c4/jobs/8019634003", ivantiAboutOnlyJd),
+        "Ivanti"
+      );
+      assert.strictEqual(
+        resolveDisplayCompanyName("scale for customers around the world", ivantiAboutOnlyJd),
+        "Ivanti"
+      );
 
       // Test LinkedIn and Domain resolution
       assert.strictEqual(resolveCompanyLinkedInUrl("Ivanti"), "https://www.linkedin.com/company/ivanti");

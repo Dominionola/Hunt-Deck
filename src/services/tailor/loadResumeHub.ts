@@ -1,10 +1,16 @@
 import { db } from "@/lib/db";
+import type { Resume } from "@prisma/client";
 import { getPrimaryResume, getUserResumes } from "@/services/db/resumeService";
 import { getUserPipelineApplications } from "@/services/db/applicationService";
 import {
   auditAtsFormatting,
   type AtsPreflightAuditReport,
 } from "@/services/parsing/formattingValidator";
+import {
+  countQuantifiedBullets,
+  evaluateResumeHireability,
+  type HireabilityReport,
+} from "@/services/parsing/hireabilityScorer";
 import { resumeParsedDataSchema, type ResumeParsedData } from "@/lib/validations/resume";
 import type { PipelineApplication } from "@/features/applications/types";
 
@@ -14,6 +20,7 @@ export interface MasterResumeHealthSummary {
   updatedAt: string;
   parsedData: ResumeParsedData;
   audit: AtsPreflightAuditReport;
+  hireability: HireabilityReport;
   quantifiedBullets: number;
   totalBullets: number;
 }
@@ -32,28 +39,19 @@ export interface LoadedResumeHub {
   suggestedJobs: QuickPickJob[];
 }
 
-export function countQuantifiedBullets(parsedData: ResumeParsedData): {
-  quantifiedBullets: number;
-  totalBullets: number;
-} {
-  let totalBullets = 0;
-  let quantifiedBullets = 0;
-  for (const exp of parsedData.experience ?? []) {
-    for (const bullet of exp.bullets ?? []) {
-      totalBullets += 1;
-      if (/\d+%|\$\d+|\d+\s*(?:x|k|m|ms|s|users|engineers|clients|hrs|hours|days)\b|\b\d{2,}\b/i.test(bullet)) {
-        quantifiedBullets += 1;
-      }
-    }
-  }
-  return { quantifiedBullets, totalBullets };
-}
+export { countQuantifiedBullets } from "@/services/parsing/hireabilityScorer";
 
-export async function loadResumeHubData(userId: string): Promise<LoadedResumeHub> {
-  let resume = await getPrimaryResume(userId);
+export async function loadResumeHubData(
+  userId: string,
+  preloadedPrimaryResume?: Resume | null
+): Promise<LoadedResumeHub> {
+  let resume = preloadedPrimaryResume ?? null;
   if (!resume) {
-    const all = await getUserResumes(userId);
-    resume = all[0] ?? null;
+    resume = await getPrimaryResume(userId);
+    if (!resume) {
+      const all = await getUserResumes(userId);
+      resume = all[0] ?? null;
+    }
   }
 
   let masterResume: MasterResumeHealthSummary | null = null;
@@ -65,6 +63,7 @@ export async function loadResumeHubData(userId: string): Promise<LoadedResumeHub
         parsed.data,
         parsed.data.skills ?? []
       );
+      const hireability = evaluateResumeHireability(parsed.data);
       const { quantifiedBullets, totalBullets } = countQuantifiedBullets(parsed.data);
       masterResume = {
         id: resume.id,
@@ -72,6 +71,7 @@ export async function loadResumeHubData(userId: string): Promise<LoadedResumeHub
         updatedAt: resume.updatedAt.toISOString(),
         parsedData: parsed.data,
         audit,
+        hireability,
         quantifiedBullets,
         totalBullets,
       };

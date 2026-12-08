@@ -9,6 +9,7 @@ export const experienceItemSchema = z.object({
   startDate: z.string(),
   endDate: z.string().optional(),
   isCurrent: z.boolean().default(false),
+  hidden: z.boolean().optional(),
   bullets: z.array(z.string()).default([]),
 });
 
@@ -24,6 +25,7 @@ export const projectItemSchema = z.object({
   description: z.string(),
   technologies: z.array(z.string()).default([]),
   url: z.string().url().optional().or(z.literal("")),
+  hidden: z.boolean().optional(),
 });
 
 export const resumeParsedDataSchema = z.object({
@@ -39,6 +41,7 @@ export const resumeParsedDataSchema = z.object({
   experience: z.array(experienceItemSchema).default([]),
   education: z.array(educationItemSchema).default([]),
   projects: z.array(projectItemSchema).default([]),
+  certifications: z.array(z.string()).optional(),
 });
 
 export const uploadResumeSchema = z.object({

@@ -37,7 +37,7 @@ export async function GET(req: Request) {
 }
 
 // Ingestion changes state and makes external requests; requires admin session
-export async function POST(request?: Request) {
+export async function POST(request: Request) {
   const user = await getAuthenticatedUser();
   if (!user || user.role !== "ADMIN") {
     return NextResponse.json(

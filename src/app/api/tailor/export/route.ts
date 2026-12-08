@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { getAuthenticatedUser } from "@/services/auth/serverAuth";
 import { verifySameOrigin } from "@/lib/security/originCheck";
+import {
+  generateResumeDocxBuffer,
+  generateResumePdfBytes,
+} from "@/services/tailor/resumeExporter";
 import { z } from "zod";
 
 function escapeHtml(raw: string): string {
@@ -17,9 +21,29 @@ const exportSchema = z.object({
   email: z.string().optional(),
   phone: z.string().optional(),
   location: z.string().optional(),
+  linkedinUrl: z.string().optional(),
   summary: z.string().optional(),
   targetRoleTitle: z.string().optional(),
   skills: z.array(z.string()).optional(),
+  projects: z
+    .array(
+      z.object({
+        name: z.string(),
+        description: z.string(),
+        technologies: z.array(z.string()).optional(),
+        url: z.string().optional(),
+      })
+    )
+    .optional(),
+  education: z
+    .array(
+      z.object({
+        institution: z.string(),
+        degree: z.string(),
+        graduationYear: z.string().optional(),
+      })
+    )
+    .optional(),
   tailoredRoles: z.array(
     z.object({
       company: z.string(),
@@ -37,7 +61,7 @@ const exportSchema = z.object({
       ),
     })
   ),
-  format: z.enum(["html", "text", "markdown"]).default("html"),
+  format: z.enum(["pdf", "docx", "html", "text", "markdown"]).default("pdf"),
 });
 
 export async function POST(request: Request) {
@@ -68,9 +92,12 @@ export async function POST(request: Request) {
       email,
       phone,
       location,
+      linkedinUrl,
       summary,
       targetRoleTitle,
       skills = [],
+      projects = [],
+      education = [],
       tailoredRoles = [],
       format,
     } = parsed.data;
@@ -82,6 +109,55 @@ export async function POST(request: Request) {
     }));
 
     const sanitizedBaseName = fullName.toLowerCase().replace(/[^a-z0-9]/g, "-");
+
+    if (format === "pdf") {
+      const pdfBytes = await generateResumePdfBytes({
+        fullName,
+        email,
+        phone,
+        location,
+        linkedinUrl,
+        summary,
+        targetRoleTitle,
+        skills,
+        roles: normalizedRoles,
+        projects,
+        education,
+      });
+      return new NextResponse(Buffer.from(pdfBytes), {
+        headers: {
+          "Content-Type": "application/pdf",
+          "Content-Disposition": `attachment; filename="${sanitizedBaseName}-ats-resume.pdf"`,
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
+
+    if (format === "docx") {
+      const docxBuffer = await generateResumeDocxBuffer({
+        fullName,
+        email,
+        phone,
+        location,
+        linkedinUrl,
+        summary,
+        targetRoleTitle,
+        skills,
+        roles: normalizedRoles,
+        projects,
+        education,
+      });
+      return new NextResponse(new Uint8Array(docxBuffer), {
+        headers: {
+          "Content-Type":
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "Content-Disposition": `attachment; filename="${sanitizedBaseName}-ats-resume.docx"`,
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
 
     if (format === "text") {
       // 1. Plain Text Format (Single-column, universally parseable by legacy ATS)

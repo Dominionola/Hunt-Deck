@@ -108,3 +108,47 @@ export async function getOrSetCached<T>(
   const data = await flight;
   return { data, cached: false };
 }
+
+const FEED_VERSION_KEY = "huntdeck:jobs-feed-version";
+let memoryFeedVersion = 1;
+
+/**
+ * Returns the active cache generation for the job feed so writes can invalidate
+ * all feed pages in O(1) without scanning Redis keys.
+ */
+export async function getFeedCacheVersion(): Promise<number> {
+  if (redis.status === "ready") {
+    try {
+      const val = await redis.get(FEED_VERSION_KEY);
+      if (val) {
+        const parsed = Number.parseInt(val, 10);
+        if (Number.isFinite(parsed) && parsed > 0) {
+          memoryFeedVersion = Math.max(memoryFeedVersion, parsed);
+          return parsed;
+        }
+      }
+    } catch {
+      // Fall back to in-memory counter
+    }
+  }
+  return memoryFeedVersion;
+}
+
+/**
+ * Advances the job feed cache generation after job ingestion or resume updates.
+ */
+export async function bumpFeedCacheVersion(): Promise<number> {
+  memoryFeedVersion += 1;
+  if (redis.status === "ready") {
+    try {
+      const next = await redis.incr(FEED_VERSION_KEY);
+      if (Number.isFinite(next) && next > 0) {
+        memoryFeedVersion = Math.max(memoryFeedVersion, next);
+        return next;
+      }
+    } catch {
+      // Keep local bump even if Redis fails
+    }
+  }
+  return memoryFeedVersion;
+}

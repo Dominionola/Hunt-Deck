@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { createClient } from "@/utils/supabase/server";
 import { getUserByAuthSubject, syncSupabaseUser } from "@/services/db/userService";
@@ -8,43 +9,52 @@ export type AuthenticatedUserWithProfile = User & {
   resumes: Resume[];
 };
 
+const requestMemoize =
+  typeof cache === "function"
+    ? cache
+    : <T extends (...args: never[]) => unknown>(fn: T): T => fn;
+
 /**
  * Validates the Supabase session server-side from request cookies
  * and resolves the matching application User record from Prisma.
- * Returns null if the user is unauthenticated or the session is invalid.
+ * Memoized per React server render pass so Layout + Page share one roundtrip.
  */
-export async function getAuthenticatedUser(): Promise<AuthenticatedUserWithProfile | null> {
-  try {
-    const cookieStore = await cookies();
-    const supabase = createClient(cookieStore);
+export const getAuthenticatedUser = requestMemoize(
+  async (): Promise<AuthenticatedUserWithProfile | null> => {
+    try {
+      const cookieStore = await cookies();
+      const supabase = createClient(cookieStore);
 
-    // Ask Supabase Auth to validate user identity (not trusting raw cookie payload)
-    const { data, error } = await supabase.auth.getUser();
-    if (error || !data.user) {
+      // Ask Supabase Auth to validate user identity (not trusting raw cookie payload)
+      const { data, error } = await supabase.auth.getUser();
+      if (error || !data.user) {
+        return null;
+      }
+
+      const authSubject = data.user.id;
+      const email = data.user.email;
+
+      if (!email) {
+        return null;
+      }
+
+      // Lookup matching internal user by Supabase Auth subject UUID
+      let user = await getUserByAuthSubject(authSubject);
+
+      // If first-time authenticated session, automatically sync the mapping
+      if (!user) {
+        const fullName =
+          (data.user.user_metadata?.full_name as string) ||
+          (data.user.user_metadata?.name as string);
+        user = await syncSupabaseUser(authSubject, email, fullName);
+      }
+
+      return user as AuthenticatedUserWithProfile;
+    } catch {
       return null;
     }
-
-    const authSubject = data.user.id;
-    const email = data.user.email;
-
-    if (!email) {
-      return null;
-    }
-
-    // Lookup matching internal user by Supabase Auth subject UUID
-    let user = await getUserByAuthSubject(authSubject);
-
-    // If first-time authenticated session, automatically sync the mapping
-    if (!user) {
-      const fullName = (data.user.user_metadata?.full_name as string) || (data.user.user_metadata?.name as string);
-      user = await syncSupabaseUser(authSubject, email, fullName);
-    }
-
-    return user as AuthenticatedUserWithProfile;
-  } catch {
-    return null;
   }
-}
+);
 
 /**
  * Throws an Error if no valid server session exists.

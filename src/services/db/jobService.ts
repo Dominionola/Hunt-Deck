@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { getFeedCacheVersion, getOrSetCached } from "@/lib/cache";
 import type { JobQueryInput } from "@/lib/validations/job";
 import type { Prisma } from "@prisma/client";
 import { buildRegionPrismaWhere } from "@/services/jobs/regionFilter";
@@ -7,6 +8,7 @@ import {
   extractCompanyOneLiner,
   formatCleanLocation,
 } from "@/services/jobs/jobPresentationCleaner";
+import { resolveDisplayCompanyName } from "@/services/contacts/contactIntelligenceService";
 import { extractTechStack, resolveStackSearchTerms } from "@/services/jobs/techStackExtractor";
 
 export async function getJobs(query: JobQueryInput, userId?: string) {
@@ -159,41 +161,61 @@ export async function getJobs(query: JobQueryInput, userId?: string) {
     });
   }
 
-  const [items, total] = await Promise.all([
-    db.jobPosting.findMany({
-      where,
-      skip: (page - 1) * limit,
-      take: limit,
-      orderBy: { postedAt: "desc" },
-      select: { id: true, title: true, company: true, description: true, location: true, remoteType: true, atsPlatform: true,
-        applicationUrl: true, postedAt: true, salaryMin: true, salaryMax: true,
-        fitScores: userId
-        ? {
-              where: {
-                resume: { userId, isPrimary: true },
-              },
-              take: 1,
-              select: { overallScore: true, matchingKeywords: true, missingKeywords: true },
-          }
-        : false },
-    }),
-    db.jobPosting.count({ where }),
-  ]);
+  const executeQuery = async () => {
+    const [items, total] = await Promise.all([
+      db.jobPosting.findMany({
+        where,
+        skip: (page - 1) * limit,
+        take: limit,
+        orderBy: { postedAt: "desc" },
+        select: { id: true, title: true, company: true, description: true, location: true, remoteType: true, atsPlatform: true,
+          applicationUrl: true, postedAt: true, salaryMin: true, salaryMax: true,
+          fitScores: userId
+          ? {
+                where: {
+                  resume: { userId, isPrimary: true },
+                },
+                take: 1,
+                select: { overallScore: true, matchingKeywords: true, missingKeywords: true },
+            }
+          : false },
+      }),
+      db.jobPosting.count({ where }),
+    ]);
 
-  return {
-    items: items.map(({ description, ...job }) => ({
-      ...job,
-      location: formatCleanLocation(job.location) ?? job.location,
-      companySummary: extractCompanyOneLiner(job.company, description),
-      techStack: extractTechStack(job.title, description),
-    })),
-    pagination: {
-      page,
-      limit,
-      total,
-      totalPages: Math.ceil(total / limit),
-    },
+    return {
+      items: items.map(({ description, ...job }) => {
+        const company = resolveDisplayCompanyName(job.company, description);
+        const snippet = description.slice(0, 1800);
+        return {
+          ...job,
+          company,
+          location: formatCleanLocation(job.location) ?? job.location,
+          companySummary: extractCompanyOneLiner(company, snippet),
+          techStack: extractTechStack(job.title, description),
+        };
+      }),
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+      },
+    };
   };
+
+  // Coalesce concurrent requests and cache hot job feed pages for 45s to cut DB read amplification
+  if (process.env.NODE_ENV === "test" || process.env.NODE_TEST_CONTEXT) {
+    return executeQuery();
+  }
+  const feedVersion = await getFeedCacheVersion();
+  const { data } = await getOrSetCached(
+    "jobs-feed-v1",
+    { feedVersion, query, userId: userId ?? "anon" },
+    45,
+    executeQuery
+  );
+  return data;
 }
 
 export async function getJobById(jobId: string, userId?: string) {

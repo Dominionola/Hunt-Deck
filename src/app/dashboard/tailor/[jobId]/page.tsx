@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { TailorClient } from "@/features/tailor/components/TailorClient";
 import { getAuthenticatedUser } from "@/services/auth/serverAuth";
 import { loadTailorWorkspaceData } from "@/services/tailor/loadTailorContext";
+import { runWithDbSession } from "@/lib/db";
 
 interface TailorJobPageProps {
   params: Promise<{
@@ -19,20 +20,26 @@ export async function generateMetadata({ params }: TailorJobPageProps) {
 }
 
 export default async function TailorJobPage({ params }: TailorJobPageProps) {
-  const user = await getAuthenticatedUser();
-  if (!user) redirect("/login");
+  return runWithDbSession(async () => {
+    const user = await getAuthenticatedUser();
+    if (!user) redirect("/login");
 
-  const resolved = await params;
-  const context = await loadTailorWorkspaceData(user.id, resolved.jobId);
+    const resolved = await params;
+    const context = await loadTailorWorkspaceData(
+      user.id,
+      resolved.jobId,
+      user.resumes?.[0] ?? null
+    );
 
-  return (
-    <TailorClient
-      initialJobId={resolved.jobId}
-      initialTargetJob={context.targetJob}
-      notFoundRequested={context.notFoundRequested}
-      initialAvailableJobs={context.availableJobs}
-      initialCandidateProfile={context.candidateProfile}
-      initialPipelineApp={context.existingPipelineApp}
-    />
-  );
+    return (
+      <TailorClient
+        initialJobId={resolved.jobId}
+        initialTargetJob={context.targetJob}
+        notFoundRequested={context.notFoundRequested}
+        initialAvailableJobs={context.availableJobs}
+        initialCandidateProfile={context.candidateProfile}
+        initialPipelineApp={context.existingPipelineApp}
+      />
+    );
+  });
 }

@@ -66,7 +66,7 @@ export function TailorWorkspacePane({
     setTimeout(() => setCopiedLetter(false), 2500);
   };
 
-  const handleDownloadAts = async (format: "html" | "text" = "html") => {
+  const handleDownloadAts = async (format: "pdf" | "docx" | "html" | "text" = "pdf") => {
     setIsExporting(true);
     try {
       const profile = session.candidateProfile || session.masterProfile;
@@ -79,9 +79,12 @@ export function TailorWorkspacePane({
           email: profile.email,
           phone: profile.phone,
           location: profile.location,
+          linkedinUrl: profile.linkedinUrl,
           summary: profile.summary,
           targetRoleTitle: targetJob.title,
           skills: profile.skills,
+          projects: (profile.projects ?? []).filter((p) => !p.hidden),
+          education: profile.education ?? [],
           tailoredRoles: session.tailoredRoles,
           format,
         }),
@@ -148,14 +151,25 @@ export function TailorWorkspacePane({
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
+              variant="primary"
+              size="small"
+              leadingIcon={RiDownloadLine}
+              disabled={isExporting}
+              onClick={() => handleDownloadAts("pdf")}
+              className="min-h-11"
+            >
+              {isExporting ? "Exporting..." : "Download PDF"}
+            </Button>
+            <Button
+              type="button"
               variant="secondary"
               size="small"
               leadingIcon={RiDownloadLine}
               disabled={isExporting}
-              onClick={() => handleDownloadAts("html")}
+              onClick={() => handleDownloadAts("docx")}
               className="min-h-11"
             >
-              {isExporting ? "Exporting..." : "Download ATS File"}
+              Download DOCX
             </Button>
             <Button
               type="button"
@@ -165,7 +179,7 @@ export function TailorWorkspacePane({
               onClick={handlePrintPdf}
               className="min-h-11"
             >
-              Print PDF
+              Print
             </Button>
           </div>
         </div>

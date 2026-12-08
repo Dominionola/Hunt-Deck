@@ -1,4 +1,5 @@
 import type { ResumeParsedData } from "@/lib/validations/resume";
+import { calculateTotalExperienceYears } from "@/services/parsing/hireabilityScorer";
 
 export interface JobMatchingInput {
   title: string;
@@ -71,7 +72,7 @@ export function calculateCandidateFit(
     : 75; // Default neutral if job has no explicit tech keywords
 
   // 2. Experience Matching (30% weight)
-  const candidateYears = (resume.experience || []).length * 1.8; // Approximate ~1.8 yrs per role
+  const candidateYears = calculateTotalExperienceYears(resume.experience || []);
   const isSeniorJob = /senior|lead|staff|principal|director/i.test(job.title);
   let experienceScore = 70;
 

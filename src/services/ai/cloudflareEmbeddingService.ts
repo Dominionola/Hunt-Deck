@@ -13,6 +13,12 @@
 
 import crypto from "node:crypto";
 import { recordAiCallTelemetry } from "./aiTelemetry";
+import {
+  CircuitOpenError,
+  fetchWithTimeout,
+  isProviderCircuitOpen,
+  recordProviderOutcome,
+} from "./resilience";
 
 export const CLOUDFLARE_BGE_M3_MODEL = "@cf/baai/bge-m3";
 export const CLOUDFLARE_BGE_M3_VERSION = "1.0";
@@ -74,20 +80,26 @@ export async function generateCloudflareEmbedding(text: string): Promise<TypedEm
 
   const contentHash = computeContentHash(sanitized);
   const { apiToken, model, version, endpoint } = getCloudflareAiConfig();
+  if (isProviderCircuitOpen("cloudflare_workers_ai")) {
+    throw new CircuitOpenError("cloudflare_workers_ai");
+  }
   const startTime = Date.now();
 
   try {
-    const response = await fetch(endpoint, {
-      method: "POST",
-      signal: AbortSignal.timeout(30_000),
-      headers: {
-        Authorization: `Bearer ${apiToken}`,
-        "Content-Type": "application/json",
+    const response = await fetchWithTimeout(
+      endpoint,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          text: [sanitized],
+        }),
       },
-      body: JSON.stringify({
-        text: [sanitized],
-      }),
-    });
+      12_000
+    );
 
     const latencyMs = Date.now() - startTime;
 
@@ -114,6 +126,7 @@ export async function generateCloudflareEmbedding(text: string): Promise<TypedEm
     // Token accounting approximation (~1 token per 4 characters)
     const approxTokens = Math.max(1, Math.round(sanitized.length / 4));
 
+    recordProviderOutcome("cloudflare_workers_ai", true);
     recordAiCallTelemetry({
       provider: "cloudflare_workers_ai",
       model,
@@ -133,6 +146,9 @@ export async function generateCloudflareEmbedding(text: string): Promise<TypedEm
     };
   } catch (error) {
     const latencyMs = Date.now() - startTime;
+    if (!(error instanceof CircuitOpenError)) {
+      recordProviderOutcome("cloudflare_workers_ai", false);
+    }
     recordAiCallTelemetry({
       provider: "cloudflare_workers_ai",
       model,

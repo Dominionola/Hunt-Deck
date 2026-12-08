@@ -2,7 +2,10 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getAuthenticatedUser } from "@/services/auth/serverAuth";
 import { verifySameOrigin } from "@/lib/security/originCheck";
-import { enrichCompanyContacts } from "@/services/contacts/contactIntelligenceService";
+import { enrichCompanyContactsWithShortcuts } from "@/services/contacts/contactIntelligenceService";
+import { getPrimaryResume, getUserResumes } from "@/services/db/resumeService";
+import { resumeParsedDataSchema } from "@/lib/validations/resume";
+import { calculateTotalExperienceYears, isBulletQuantified } from "@/services/parsing/hireabilityScorer";
 import { getOrSetCached } from "@/lib/cache";
 
 const enrichContactsSchema = z.object({
@@ -35,22 +38,66 @@ export async function POST(request: Request) {
   }
 
   try {
-    const { data: contacts, cached } = await getOrSetCached(
-      "contacts-enrich",
+    const [{ data: bundle, cached }, primaryResume] = await Promise.all([
+      getOrSetCached(
+        "contacts-enrich-v2",
+        {
+          company: parsed.data.companyName.trim().toLowerCase(),
+          role: parsed.data.roleTitle.trim().toLowerCase(),
+          jd: parsed.data.jobDescription ?? "",
+        },
+        43_200,
+        () =>
+          enrichCompanyContactsWithShortcuts(
+            parsed.data.companyName,
+            parsed.data.roleTitle,
+            parsed.data.jobDescription
+          )
+      ),
+      getPrimaryResume(user.id).then(async (r) => r ?? (await getUserResumes(user.id))[0] ?? null),
+    ]);
+
+    let candidateContext: {
+      fullName: string;
+      topSkills: string[];
+      experienceYears?: number;
+      verifiedHighlight?: string;
+    } = {
+      fullName: user.name || "Candidate",
+      topSkills: ["TypeScript", "Next.js"],
+    };
+
+    if (primaryResume?.parsedData) {
+      const parsedResume = resumeParsedDataSchema.safeParse(primaryResume.parsedData);
+      if (parsedResume.success) {
+        const allBullets = (parsedResume.data.experience ?? [])
+          .filter((e) => !e.hidden)
+          .flatMap((e) => e.bullets ?? []);
+        const quantifiedHighlight = allBullets.find((b) => isBulletQuantified(b));
+        candidateContext = {
+          fullName: parsedResume.data.fullName || candidateContext.fullName,
+          topSkills: (parsedResume.data.skills ?? []).slice(0, 4),
+          experienceYears: Math.floor(
+            calculateTotalExperienceYears(parsedResume.data.experience ?? [])
+          ),
+          verifiedHighlight: quantifiedHighlight ?? allBullets[0],
+        };
+      }
+    }
+
+    return NextResponse.json(
       {
-        company: parsed.data.companyName.trim().toLowerCase(),
-        role: parsed.data.roleTitle.trim().toLowerCase(),
-        jd: parsed.data.jobDescription ?? "",
+        success: true,
+        contacts: bundle.contacts,
+        searchShortcuts: bundle.searchShortcuts,
+        companyLinkedInUrl: bundle.companyLinkedInUrl,
+        resolvedCompanyName: bundle.resolvedCompanyName,
+        activeProviders: bundle.activeProviders,
+        candidateContext,
+        cached,
       },
-      43_200,
-      () =>
-        enrichCompanyContacts(
-          parsed.data.companyName,
-          parsed.data.roleTitle,
-          parsed.data.jobDescription
-        )
+      { headers }
     );
-    return NextResponse.json({ success: true, contacts, cached }, { headers });
   } catch {
     return NextResponse.json(
       { error: "Unable to enrich contacts right now." },

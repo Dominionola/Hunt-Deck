@@ -16,6 +16,7 @@ import {
 import { RiRefreshLine } from "@remixicon/react";
 import type { TailorTargetJob } from "../types";
 import type { CompanyContextBrief } from "@/services/ai/companyResearchService";
+import type { PreApplyEvaluation } from "@/services/matching/preApplyEvaluator";
 import { Chip } from "@/components/base/badges/chip";
 import { Button } from "@/components/base/buttons/button";
 import { Tab, TabList, TabPanel, Tabs } from "@/components/base/tabs/tabs";
@@ -32,6 +33,8 @@ interface JobIntelligencePaneProps {
   companyBrief: CompanyContextBrief;
   onSelectJob: (job: TailorTargetJob) => void;
   gapSkills: string[];
+  onApproveGapSkill?: (skill: string) => void;
+  preApply?: PreApplyEvaluation;
 }
 
 export function JobIntelligencePane({
@@ -40,6 +43,8 @@ export function JobIntelligencePane({
   companyBrief,
   onSelectJob,
   gapSkills,
+  onApproveGapSkill,
+  preApply,
 }: JobIntelligencePaneProps) {
   const [activeTab, setActiveTab] = useState<"decomposition" | "intelligence" | "contacts">("decomposition");
   const [isSelectorOpen, setIsSelectorOpen] = useState(false);
@@ -172,6 +177,49 @@ export function JobIntelligencePane({
         {/* Tab 1: JD Decomposition & Gap Cloud */}
         <TabPanel id="decomposition">
           <div className="flex flex-col gap-4 text-xs">
+            {preApply && (
+              <div className="p-3.5 bg-[#FAF7F0] border border-[#E5E1D8] rounded-xl space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-[#16213A] uppercase tracking-wider text-[11px]">
+                    Pre-Apply Gate ({preApply.ratingOutOf5.toFixed(1)} / 5.0)
+                  </span>
+                  <Chip
+                    variant="caption"
+                    color={
+                      preApply.verdict === "STRONG_APPLY"
+                        ? "lime"
+                        : preApply.verdict === "APPLY"
+                        ? "blue"
+                        : preApply.verdict === "STRETCH"
+                        ? "yellow"
+                        : "soft"
+                    }
+                  >
+                    {preApply.verdict.replace("_", " ")}
+                  </Chip>
+                </div>
+                <p className="text-[11px] text-[#5B6478]">{preApply.headline}</p>
+                <div className="grid gap-1.5 sm:grid-cols-2">
+                  {preApply.checks.map((chk) => (
+                    <div
+                      key={chk.id}
+                      className="p-2 bg-white border border-[#E5E1D8] rounded-lg space-y-0.5"
+                    >
+                      <div className="flex items-center gap-1 font-semibold text-[11px] text-[#16213A]">
+                        {chk.status === "pass" ? (
+                          <CheckCircle size={12} weight="fill" className="text-emerald-600 shrink-0" />
+                        ) : (
+                          <WarningCircle size={12} weight="fill" className="text-amber-600 shrink-0" />
+                        )}
+                        <span>{chk.label}</span>
+                      </div>
+                      <p className="text-[10px] text-[#5B6478] leading-snug">{chk.detail}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Must-Have Skills */}
             <div>
               <div className="flex items-center justify-between mb-2">
@@ -224,14 +272,26 @@ export function JobIntelligencePane({
 
               {gapSkills.length > 0 ? (
                 <div className="flex flex-wrap gap-1.5">
-                  {gapSkills.map((skill) => (
-                    <span
-                      key={skill}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-amber-300 text-amber-900 rounded-lg text-[11px] font-semibold"
-                    >
-                      <span>Gap: {skill}</span>
-                    </span>
-                  ))}
+                  {gapSkills.map((skill) =>
+                    onApproveGapSkill ? (
+                      <button
+                        key={skill}
+                        type="button"
+                        onClick={() => onApproveGapSkill(skill)}
+                        title={`Confirm you know ${skill} and add to tailored skills`}
+                        className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-900 transition-colors hover:bg-amber-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                      >
+                        <span>+ {skill}</span>
+                      </button>
+                    ) : (
+                      <span
+                        key={skill}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-amber-300 text-amber-900 rounded-lg text-[11px] font-semibold"
+                      >
+                        <span>Gap: {skill}</span>
+                      </span>
+                    )
+                  )}
                 </div>
               ) : (
                 <div className="text-[11px] text-emerald-800 font-medium flex items-center gap-1">

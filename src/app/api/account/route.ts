@@ -3,7 +3,7 @@ import { getAuthenticatedUser } from "@/services/auth/serverAuth";
 import { deleteOwnedAccountData } from "@/services/db/accountDeletionService";
 import { verifySameOrigin } from "@/lib/security/originCheck";
 
-export async function DELETE(request?: Request) {
+export async function DELETE(request: Request) {
   const originError = verifySameOrigin(request);
   if (originError) return originError;
 

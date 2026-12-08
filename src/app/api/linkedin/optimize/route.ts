@@ -69,8 +69,20 @@ const optimizeSchema = z.object({
 
 const headers = { "Cache-Control": "no-store" };
 
+const devRateWindow = new Map<string, number[]>();
+
+function allowDevFallback(userId: string): boolean {
+  if (process.env.NODE_ENV !== "development") return false;
+  const now = Date.now();
+  const recent = (devRateWindow.get(userId) ?? []).filter((ts) => now - ts < 60_000);
+  if (recent.length >= 5) return false;
+  recent.push(now);
+  devRateWindow.set(userId, recent);
+  return true;
+}
+
 async function allowAiRewrite(userId: string): Promise<boolean> {
-  if (!process.env.REDIS_URL) return false;
+  if (!process.env.REDIS_URL) return allowDevFallback(userId);
   const attempt = async () => {
     const { redis } = await import("@/lib/redis");
     const key = `huntdeck:linkedin-rewrite:${createHash("sha256").update(userId).digest("hex")}`;
@@ -86,10 +98,12 @@ async function allowAiRewrite(userId: string): Promise<boolean> {
     return admitted === 1;
   };
 
-  const deadline = AbortSignal.timeout(250);
+  const deadline = AbortSignal.timeout(2000);
   return Promise.race([
-    attempt().catch(() => false),
-    new Promise<false>((resolve) => deadline.addEventListener("abort", () => resolve(false), { once: true })),
+    attempt().catch(() => allowDevFallback(userId)),
+    new Promise<boolean>((resolve) =>
+      deadline.addEventListener("abort", () => resolve(allowDevFallback(userId)), { once: true })
+    ),
   ]);
 }
 

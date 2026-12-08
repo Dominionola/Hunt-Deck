@@ -24,6 +24,7 @@ import {
 } from "@/services/ai/bulletRewriter";
 import type { CoverLetterTone } from "@/services/ai/coverLetterGenerator";
 import { auditAtsFormatting } from "@/services/parsing/formattingValidator";
+import { evaluatePreApplyFit } from "@/services/matching/preApplyEvaluator";
 import type { ResumeParsedData } from "@/lib/validations/resume";
 
 interface TailorClientProps {
@@ -239,12 +240,37 @@ export function TailorClient({
     );
   }, [currentJob, candidateProfile]);
 
+  const preApply = useMemo(() => {
+    if (!currentJob) return undefined;
+    return evaluatePreApplyFit({
+      jobTitle: currentJob.title,
+      company: currentJob.company,
+      description: currentJob.description,
+      location: currentJob.location,
+      remoteType: currentJob.remoteType,
+      mustHaveSkills: currentJob.mustHaveSkills,
+      senioritySignals: currentJob.senioritySignals,
+      candidate: candidateProfile,
+    });
+  }, [currentJob, candidateProfile]);
+
   const handleSelectJob = (job: TailorTargetJob) => {
     router.push(`/dashboard/tailor/${encodeURIComponent(job.id)}`);
   };
 
   const handleToneChange = (newTone: CoverLetterTone) => {
     setTone(newTone);
+  };
+
+  const handleApproveGapSkill = (skill: string) => {
+    setCandidateProfile((prev) => {
+      const existing = prev.skills ?? [];
+      if (existing.some((s) => s.toLowerCase() === skill.toLowerCase())) return prev;
+      return { ...prev, skills: [...existing, skill] };
+    });
+    toast.success("Skill Added to Tailored Profile", {
+      description: `Added "${skill}" for this tailored resume.`,
+    });
   };
 
   const handleGenerateWithAi = async () => {
@@ -498,6 +524,8 @@ export function TailorClient({
           companyBrief={sessionData.coverLetter.companyBrief}
           onSelectJob={handleSelectJob}
           gapSkills={gapSkills}
+          onApproveGapSkill={handleApproveGapSkill}
+          preApply={preApply}
         />
 
         <TailorWorkspacePane

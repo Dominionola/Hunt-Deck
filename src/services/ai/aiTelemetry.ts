@@ -6,6 +6,8 @@
  * - Records ONLY aggregate request counts, provider, model, token usage, latency, error codes, and estimated cost.
  */
 
+import { redis } from "@/lib/redis";
+
 export type AiProvider = "gemini" | "groq" | "cloudflare_workers_ai" | "anthropic" | "openai";
 
 export interface AiUsageMetrics {
@@ -88,6 +90,29 @@ export function recordAiCallTelemetry(params: {
   telemetryStore.push(metric);
   if (telemetryStore.length > 1000) {
     telemetryStore.shift();
+  }
+
+  // Persist lightweight daily aggregate counters to Redis without blocking the AI response path.
+  if (
+    process.env.NODE_ENV !== "test" &&
+    !process.env.NODE_TEST_CONTEXT &&
+    redis.status === "ready"
+  ) {
+    const dayKey = metric.timestamp.slice(0, 10);
+    const rollupKey = `huntdeck:ai:rollup:${dayKey}:${metric.provider}:${metric.model}`;
+    void redis
+      .multi()
+      .hincrby(rollupKey, "requests", 1)
+      .hincrby(rollupKey, metric.success ? "success" : "failure", 1)
+      .hincrby(rollupKey, "inputTokens", metric.inputTokens)
+      .hincrby(rollupKey, "outputTokens", metric.outputTokens)
+      .hincrby(rollupKey, "latencyMsTotal", metric.latencyMs)
+      .hincrbyfloat(rollupKey, "estimatedCostUsd", metric.estimatedCostUsd)
+      .expire(rollupKey, 172_800)
+      .exec()
+      .catch(() => {
+        // Telemetry persistence is strictly best-effort.
+      });
   }
 
   return metric;

@@ -14,6 +14,7 @@ import OpenAI from "openai";
 import { resumeParsedDataSchema, type ResumeParsedData } from "@/lib/validations/resume";
 import { recordAiCallTelemetry } from "./aiTelemetry";
 import { groqResumeJsonSchema, normalizeMissingResumeFields } from "@/lib/validations/resumeExtraction";
+import { CircuitOpenError, isProviderCircuitOpen, recordProviderOutcome } from "./resilience";
 
 export interface GroqExtractionResult {
   data: ResumeParsedData;
@@ -43,13 +44,13 @@ function getGroqClient(): { client: OpenAI; model: string } {
     apiKey,
     baseURL,
     maxRetries: 0,
-    timeout: 30_000,
+    timeout: 20_000,
   });
 
   return { client, model };
 }
 
-const EXTRACTION_SYSTEM_PROMPT = `You are Hunt Deck's Structured Resume Entity Extraction Engine.
+export const EXTRACTION_SYSTEM_PROMPT = `You are Hunt Deck's Structured Resume Entity Extraction Engine.
 Analyze the candidate's raw resume text and extract ONLY the facts explicitly present.
 
 CRITICAL EXTRACTION RULES:
@@ -105,6 +106,10 @@ export async function extractResumeEntitiesWithGroq(
     throw new Error("Cannot extract entities from empty resume text.");
   }
 
+  if (isProviderCircuitOpen("groq")) {
+    throw new CircuitOpenError("groq");
+  }
+
   const { client, model } = getGroqClient();
   const startTime = Date.now();
 
@@ -142,6 +147,7 @@ export async function extractResumeEntitiesWithGroq(
       totalTokens: response.usage?.total_tokens ?? 0,
     };
 
+    recordProviderOutcome("groq", true);
     recordAiCallTelemetry({
       provider: "groq",
       model,
@@ -161,6 +167,9 @@ export async function extractResumeEntitiesWithGroq(
   } catch (error) {
     const latencyMs = Date.now() - startTime;
     const errorCode = error instanceof Error ? error.name : "UNKNOWN_ERROR";
+    if (!(error instanceof CircuitOpenError)) {
+      recordProviderOutcome("groq", false);
+    }
 
     recordAiCallTelemetry({
       provider: "groq",

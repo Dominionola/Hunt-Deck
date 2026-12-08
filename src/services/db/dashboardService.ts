@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
+import { resolveDisplayCompanyName } from "@/services/contacts/contactIntelligenceService";
 import type { DashboardMetrics } from "@/lib/validations/dashboard";
 
 /** Monday-based UTC buckets. Dates describe recorded submissions, never record creation. */
@@ -23,7 +24,7 @@ export async function getDashboardMetrics(userId: string, now = new Date()): Pro
         GROUP BY 1`,
       tx.application.findMany({ where: { userId }, orderBy: [{ updatedAt: "desc" }, { id: "asc" }], take: 5,
         select: { id: true, status: true, updatedAt: true, followUpDate: true,
-          job: { select: { title: true, company: true } } } }),
+          job: { select: { title: true, company: true, description: true } } } }),
       tx.resume.findFirst({ where: { userId, isPrimary: true }, select: { id: true, title: true, updatedAt: true } }),
       tx.profile.findUnique({ where: { userId }, select: { targetTitles: true } }),
     ]);
@@ -35,8 +36,14 @@ export async function getDashboardMetrics(userId: string, now = new Date()): Pro
         saved: counts.SAVED, applied: counts.APPLIED, interviewing: counts.INTERVIEWING,
         offers: counts.OFFER, rejected: counts.REJECTED },
       velocity: { applicationsThisWeek: weeks[5].count, weeks },
-      recentApplications: recent.map((item) => ({ id: item.id, title: item.job.title, company: item.job.company,
-        status: item.status, updatedAt: item.updatedAt.toISOString(), followUpDate: item.followUpDate?.toISOString() ?? null })),
+      recentApplications: recent.map((item) => ({
+        id: item.id,
+        title: item.job.title,
+        company: resolveDisplayCompanyName(item.job.company, item.job.description),
+        status: item.status,
+        updatedAt: item.updatedAt.toISOString(),
+        followUpDate: item.followUpDate?.toISOString() ?? null,
+      })),
       primaryResume: resume ? { id: resume.id, title: resume.title, lastUpdated: resume.updatedAt.toISOString() } : null,
       targetTitles: profile?.targetTitles ?? [] };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
