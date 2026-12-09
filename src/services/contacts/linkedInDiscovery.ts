@@ -109,9 +109,12 @@ interface TregPersonItem {
   full_name?: string;
   name?: string;
   title?: string;
+  job_title?: string;
   headline?: string;
   linkedin_url?: string;
+  linkedin?: string;
   url?: string;
+  summary?: string;
   snippet?: string;
 }
 
@@ -122,46 +125,62 @@ interface TregPersonItem {
  */
 async function discoverViaTreg(
   companyName: string,
-  roleTitle: string
+  roleTitle: string,
+  companyDomain?: string
 ): Promise<DiscoveredContact[]> {
   const apiKey = process.env.TREG_API_KEY?.trim();
   if (!apiKey) return [];
 
   const baseUrl = (process.env.TREG_BASE_URL || "https://treg.to").replace(/\/+$/, "");
-  // Pick your exact endpoint ID from https://treg.to/catalog/search?q=people (or apollo/hunter)
+  // Recommended routed endpoint from https://treg.to/app#platform/people: "treg.people.search"
   const endpointId = process.env.TREG_PEOPLE_SEARCH_TOOL?.trim();
-  if (!endpointId) return [];
+  if (!endpointId || endpointId.startsWith("<")) return [];
+
+  const payload = companyDomain
+    ? {
+        company_domain: companyDomain,
+        q: `${roleTitle} OR Engineering Manager OR Technical Recruiter OR Tech Lead`,
+        limit: 6,
+      }
+    : {
+        q: `${roleTitle} OR Engineering Manager OR Technical Recruiter at ${companyName}`,
+        limit: 6,
+      };
 
   try {
     const res = await fetch(`${baseUrl}/call/${encodeURIComponent(endpointId)}`, {
       method: "POST",
+      signal: AbortSignal.timeout(10_000),
       headers: {
         "Content-Type": "application/json",
         "X-Treg-Token": apiKey,
         "X-Treg-Route-Max-Cost": process.env.TREG_MAX_COST_USD || "0.05",
       },
-      body: JSON.stringify({
-        company: companyName,
-        q: `${roleTitle} ${companyName}`,
-        titles: ["Engineering Manager", "Tech Lead", "Technical Recruiter", "VP of Engineering"],
-        limit: 6,
-      }),
+      body: JSON.stringify(payload),
     });
 
     if (!res.ok) return [];
     const data = (await res.json()) as {
+      output?: { people?: TregPersonItem[]; results?: TregPersonItem[] };
       results?: TregPersonItem[];
       people?: TregPersonItem[];
       data?: { people?: TregPersonItem[]; results?: TregPersonItem[] };
     };
-    const items = data.results ?? data.people ?? data.data?.people ?? data.data?.results ?? [];
+    const items =
+      data.output?.people ??
+      data.output?.results ??
+      data.results ??
+      data.people ??
+      data.data?.people ??
+      data.data?.results ??
+      [];
 
     return items
       .filter((item) => Boolean(item.full_name || item.name))
       .slice(0, 6)
       .map((item) => {
         const fullName = (item.full_name || item.name || "Hiring Lead").trim();
-        const title = (item.title || item.headline || "Engineering Lead").trim();
+        const title = (item.title || item.job_title || item.headline || "Engineering Lead").trim();
         const tLower = title.toLowerCase();
         const roleType: ContactRoleType = tLower.includes("recruiter") || tLower.includes("talent")
           ? "recruiter"
@@ -175,10 +194,10 @@ async function discoverViaTreg(
           fullName,
           title,
           companyName,
-          linkedinUrl: item.linkedin_url || item.url || "",
+          linkedinUrl: item.linkedin_url || item.linkedin || item.url || "",
           roleType,
           department: roleType === "recruiter" ? "Talent" : "Engineering",
-          summarySnippet: item.snippet || `${title} at ${companyName}`,
+          summarySnippet: item.summary || item.snippet || `${title} at ${companyName}`,
         };
       });
   } catch {
@@ -251,9 +270,10 @@ export function parseLinkedInSnippet(
  */
 export async function discoverKeyContacts(
   companyName: string,
-  roleTitle: string
+  roleTitle: string,
+  companyDomain?: string
 ): Promise<DiscoveredContact[]> {
-  const tregContacts = await discoverViaTreg(companyName, roleTitle);
+  const tregContacts = await discoverViaTreg(companyName, roleTitle, companyDomain);
   if (tregContacts.length > 0) {
     return tregContacts;
   }

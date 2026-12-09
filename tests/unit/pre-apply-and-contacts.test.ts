@@ -5,6 +5,7 @@ import {
   enrichCompanyContactsWithShortcuts,
   generateOutreachDraft,
 } from "../../src/services/contacts/contactIntelligenceService";
+import { discoverKeyContacts } from "../../src/services/contacts/linkedInDiscovery";
 import type { ResumeParsedData } from "../../src/lib/validations/resume";
 
 const sampleCandidate: ResumeParsedData = {
@@ -107,5 +108,57 @@ describe("contact shortcuts and grounded outreach", () => {
     assert.ok(draft.coldEmailBody.includes("3+ years"));
     assert.ok(draft.coldEmailBody.includes("91%"));
     assert.ok(draft.linkedInInMailNote.length <= 300);
+  });
+
+  it("parses routed treg.people.search output.people envelope and skips placeholders", async () => {
+    const prevKey = process.env.TREG_API_KEY;
+    const prevTool = process.env.TREG_PEOPLE_SEARCH_TOOL;
+    const prevFetch = globalThis.fetch;
+
+    process.env.TREG_API_KEY = "treg-test-token";
+    process.env.TREG_PEOPLE_SEARCH_TOOL = "treg.people.search";
+
+    let capturedBody: Record<string, unknown> = {};
+    let capturedEndpoint = "";
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      capturedEndpoint = String(input);
+      capturedBody = JSON.parse(String(init?.body ?? "{}"));
+      return Response.json({
+        output: {
+          people: [
+            {
+              full_name: "Ada Lovelace",
+              title: "Engineering Manager",
+              linkedin_url: "https://linkedin.com/in/ada",
+              summary: "Leads platform engineering at Stripe",
+            },
+          ],
+        },
+        _treg: { provider: "crustdata" },
+      });
+    }) as typeof fetch;
+
+    try {
+      const contacts = await discoverKeyContacts("Stripe", "Software Engineer", "stripe.com");
+      assert.equal(capturedEndpoint, "https://treg.to/call/treg.people.search");
+      assert.equal(capturedBody.company_domain, "stripe.com");
+      assert.equal(contacts.length, 1);
+      assert.equal(contacts[0].fullName, "Ada Lovelace");
+      assert.equal(contacts[0].roleType, "hiring_manager");
+      assert.equal(contacts[0].summarySnippet, "Leads platform engineering at Stripe");
+
+      // Unreplaced placeholder ID must skip upstream fetch cleanly
+      process.env.TREG_PEOPLE_SEARCH_TOOL = "<endpoint-id-from-treg-catalog>";
+      capturedEndpoint = "";
+      await discoverKeyContacts("Stripe", "Software Engineer", "stripe.com");
+      assert.equal(capturedEndpoint, "");
+    } finally {
+      globalThis.fetch = prevFetch;
+      if (prevKey === undefined) delete process.env.TREG_API_KEY;
+      else process.env.TREG_API_KEY = prevKey;
+      if (prevTool === undefined) delete process.env.TREG_PEOPLE_SEARCH_TOOL;
+      else process.env.TREG_PEOPLE_SEARCH_TOOL = prevTool;
+    }
   });
 });

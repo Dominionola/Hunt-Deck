@@ -408,7 +408,7 @@ export async function enrichCompanyContactsWithShortcuts(
 
   // Step 1: Discover LinkedIn profiles via Treg or SerpAPI (plus optional Hunter domain search)
   const [discovered, hunterContacts] = await Promise.all([
-    discoverKeyContacts(resolvedCompany, roleTitle),
+    discoverKeyContacts(resolvedCompany, roleTitle, domain),
     fetchHunterDomainContacts(domain, resolvedCompany),
   ]);
 
