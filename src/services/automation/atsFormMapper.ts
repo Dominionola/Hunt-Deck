@@ -198,7 +198,9 @@ export function mapAtsFormFields(
   },
   tailoredResumeUrl?: string,
   coverLetterText?: string,
-  targetSalary = "$260,000"
+  targetSalary = "",
+  targetRoleTitle = "Target Role",
+  targetCompanyName = "Target Company"
 ): AtsFormMappingResult {
   const mappedFields: MappedFormField[] = [];
   const blockers: string[] = [];
@@ -208,18 +210,15 @@ export function mapAtsFormFields(
     tailoredResumeUrl ||
     candidate.resumeFilePath ||
     candidate.resumeUrl ||
-    "/storage/resumes/alex_rivera_tailored.pdf";
+    "";
 
-  const resolvedLinkedIn =
-    candidate.linkedInUrl || "https://linkedin.com/in/alexrivera-dev";
-  const resolvedGithub =
-    candidate.githubUrl || "https://github.com/alexrivera";
-  const resolvedSalary =
-    candidate.expectedSalary || targetSalary;
+  const resolvedLinkedIn = candidate.linkedInUrl || "";
+  const resolvedGithub = candidate.githubUrl || candidate.portfolioUrl || "";
+  const resolvedSalary = candidate.expectedSalary || targetSalary;
 
-  const names = (candidate.fullName || "Alex Rivera").split(" ");
-  const firstName = names[0] || "Alex";
-  const lastName = names.slice(1).join(" ") || "Rivera";
+  const names = (candidate.fullName || "").trim().split(/\s+/).filter(Boolean);
+  const firstName = names[0] || "";
+  const lastName = names.slice(1).join(" ");
 
   for (const raw of rawFields) {
     const label = raw.label.trim();
@@ -239,9 +238,9 @@ export function mapAtsFormFields(
     } else if (lowerLabel.includes("full name") || lowerLabel.includes("name") || raw.id === "name") {
       value = candidate.fullName;
     } else if (lowerLabel.includes("email")) {
-      value = candidate.email || "alex.rivera.dev@gmail.com";
+      value = candidate.email || "";
     } else if (lowerLabel.includes("phone")) {
-      value = candidate.phone || "+1 (415) 890-2341";
+      value = candidate.phone || "";
     } else if (lowerLabel.includes("resume") || raw.type === "file") {
       value = resolvedResumeUrl;
     } else if (lowerLabel.includes("cover letter")) {
@@ -302,8 +301,8 @@ export function mapAtsFormFields(
 
   return {
     platform,
-    targetJobTitle: "Staff Systems Engineer",
-    targetCompany: "Stripe",
+    targetJobTitle: targetRoleTitle,
+    targetCompany: targetCompanyName,
     fields: mappedFields,
     overallConfidence,
     unresolvedFieldCount,

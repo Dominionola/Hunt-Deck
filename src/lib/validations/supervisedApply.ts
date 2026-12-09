@@ -13,6 +13,8 @@ export const supervisedApplyRequestSchema = z.object({
 
 export const supervisedApplyReportSchema = z.object({
   status: z.enum(["READY_FOR_REVIEW", "SUBMITTED", "NEEDS_INPUT", "FAILED"]),
+  mode: z.enum(["tinyfish", "preflight_audit"]).optional(),
+  qualityGatePassed: z.boolean().optional(),
   fieldsFilled: z.array(z.string().max(120)).max(50),
   unansweredQuestions: z.array(z.string().max(300)).max(30),
   verificationRequired: z.boolean(),

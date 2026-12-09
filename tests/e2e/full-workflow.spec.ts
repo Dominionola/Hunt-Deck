@@ -137,6 +137,19 @@ test.describe("HuntDeck full core workflow E2E", () => {
 
     await expect(page).toHaveURL(/\/dashboard/);
 
+    // 0. Command Palette (⌘K) & First-Mover Alerts Bell in TopBar
+    await page.getByRole("button", { name: /Search opportunities/i }).click();
+    await expect(page.getByText("Quick Actions")).toBeVisible();
+    await expect(page.getByText("Workspace Navigation")).toBeVisible();
+    await expect(page.getByText(/Tailor for Stripe/i)).toHaveCount(0);
+    await expect(page.getByText(/Sarah Jenkins/i)).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    await page.getByRole("button", { name: /First-mover job alerts/i }).click();
+    await expect(page.getByText("First-mover alerts")).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Scan$/i })).toBeVisible();
+    await page.keyboard.press("Escape");
+
     // 1. Resume Hub (/dashboard/tailor)
     await page.goto("/dashboard/tailor");
     await expect(page.getByRole("heading", { name: "Resume Hub" })).toBeVisible();
@@ -202,6 +215,11 @@ test.describe("HuntDeck full core workflow E2E", () => {
       expect(res?.status(), `Route ${route} returned >= 500`).toBeLessThan(500);
       await expect(page.locator("body")).toBeVisible();
     }
+
+    // 4. Pipeline CRM follow-up & supervised-apply drawer smoke check
+    await page.goto("/dashboard/applications");
+    await expect(page.getByRole("heading", { name: /Application Pipeline/i })).toBeVisible();
+    await expect(page.getByText(/Alex Rivera/i)).toHaveCount(0);
 
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join("; ")}`).toEqual([]);
   });

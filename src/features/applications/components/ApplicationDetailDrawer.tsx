@@ -393,21 +393,21 @@ export function ApplicationDetailDrawer({
             </div>
           )}
 
-          {/* Supervised Apply (TinyFish) */}
+          {/* Supervised Apply & ATS Pre-Flight */}
           {application.portalUrl && /^https?:\/\//i.test(application.portalUrl) && (
             <div className="p-4 rounded-2xl bg-white border border-[#E5E1D8] space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[10px] font-bold text-[#5B6478] uppercase tracking-wider">
-                  Supervised Apply (TinyFish)
+                  Supervised Apply &amp; Quality Gate
                 </span>
                 <button
                   type="button"
                   disabled={isRunningApply}
                   onClick={() => void handleRunSupervisedApply()}
-                  className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-xl bg-[#16213A] hover:bg-[#0D1527] text-white text-xs font-semibold transition-colors disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-xl bg-[#16213A] hover:bg-[#0D1527] text-white text-xs font-semibold transition-colors disabled:opacity-50"
                 >
                   <Sparkle size={13} weight="fill" />
-                  <span>{isRunningApply ? "Pre-filling form…" : "Pre-fill & Generate Report"}</span>
+                  <span>{isRunningApply ? "Auditing & pre-filling…" : "Run Pre-Flight & Pre-Fill"}</span>
                 </button>
               </div>
 
@@ -424,7 +424,7 @@ export function ApplicationDetailDrawer({
                   <p className="text-[#5B6478]">{activeApplyReport.summary}</p>
                   {activeApplyReport.fieldsFilled.length > 0 && (
                     <p className="text-[11px] text-[#5B6478]">
-                      <strong>Filled:</strong> {activeApplyReport.fieldsFilled.join(", ")}
+                      <strong>Mapped fields:</strong> {activeApplyReport.fieldsFilled.join(", ")}
                     </p>
                   )}
                   {activeApplyReport.unansweredQuestions.length > 0 && (
@@ -440,7 +440,7 @@ export function ApplicationDetailDrawer({
                 </div>
               ) : (
                 <p className="text-xs text-[#5B6478]">
-                  Pre-fill standard fields on the application portal and get a structured report of any custom questions or verification steps.
+                  Runs reputation pacing checks, maps your resume fields against the ATS portal, and pre-fills standard fields when TinyFish is configured.
                 </p>
               )}
             </div>

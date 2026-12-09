@@ -161,8 +161,10 @@ function OnboardingWizard() {
             candidateSkills={skillsData?.skills}
             parsedResume={parsedResume}
             targetTitles={targetsData?.targetTitles}
+            preferredLocations={targetsData?.preferredLocations}
             minSalary={targetsData?.minSalary}
             workArrangement={targetsData?.workArrangement}
+            isScratchMode={importData?.isScratchMode}
             onBack={() => goToStep("targets")}
             onEnterDashboard={handleEnterDashboard}
             isSubmitting={isSubmitting}

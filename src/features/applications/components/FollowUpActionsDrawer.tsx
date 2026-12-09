@@ -1,29 +1,45 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
-  Clock,
-  Copy,
-  Check,
-  EnvelopeSimple,
-  LinkedinLogo,
-  ArrowSquareOut,
-  CalendarCheck,
-  X,
-} from "@phosphor-icons/react";
+  RiCalendarCheckLine,
+  RiCheckLine,
+  RiExternalLinkLine,
+  RiFileCopyLine,
+  RiLinkedinBoxLine,
+  RiMailLine,
+} from "@remixicon/react";
+import { Button, ButtonLink } from "@/components/base/buttons/button";
+import { Chip, type ChipColor } from "@/components/base/badges/chip";
+import { Input } from "@/components/base/input/input";
+import {
+  Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
+} from "@/components/base/modal/modal";
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from "@/components/base/segmented-control/segmented-control";
 import { toast } from "@/components/base/toast/toast";
-import type { PipelineApplication } from "../types";
-import {
-  generateApplicationFollowUpSchedule,
-  type FollowUpScheduleItem,
-  type FollowUpType,
-} from "@/services/followup/followUpScheduler";
+import { useDashboard } from "@/components/dashboard/DashboardContext";
+import { resumeParsedDataSchema, type ResumeParsedData } from "@/lib/validations/resume";
 import {
   generateFollowUp1ValueAdd,
   generateFollowUp2Graceful,
   generatePostInterviewThankYou,
   type GeneratedFollowUpDraft,
 } from "@/services/ai/followUpGenerator";
+import {
+  generateApplicationFollowUpSchedule,
+  type FollowUpScheduleItem,
+  type FollowUpType,
+} from "@/services/followup/followUpScheduler";
+import { cx } from "@/utils/cx";
+import { buildFollowUpContext } from "../followUpContext";
+import type { PipelineApplication } from "../types";
 
 interface FollowUpActionsDrawerProps {
   application: PipelineApplication;
@@ -32,15 +48,44 @@ interface FollowUpActionsDrawerProps {
   onFollowUpLogged?: (applicationId: string, logNote: string) => void;
 }
 
+async function fetchPrimaryResumeForFollowUp({
+  signal,
+}: {
+  signal: AbortSignal;
+}): Promise<ResumeParsedData | null> {
+  const res = await fetch("/api/resumes", { signal, cache: "no-store" });
+  if (!res.ok) return null;
+  const data = (await res.json().catch(() => null)) as { resume?: { parsedData?: unknown } | null } | null;
+  if (!data?.resume?.parsedData) return null;
+  const parsed = resumeParsedDataSchema.safeParse(data.resume.parsedData);
+  return parsed.success ? parsed.data : null;
+}
+
+function scheduleStatusColor(status: FollowUpScheduleItem["status"]): ChipColor {
+  if (status === "DUE_TODAY") return "yellow";
+  if (status === "OVERDUE") return "rose";
+  if (status === "SENT") return "lime";
+  return "soft";
+}
+
 export function FollowUpActionsDrawer({
   application,
   isOpen,
   onClose,
   onFollowUpLogged,
 }: FollowUpActionsDrawerProps) {
+  const { user } = useDashboard();
   const [selectedType, setSelectedType] = useState<FollowUpType>("FOLLOW_UP_1");
   const [activeChannelTab, setActiveChannelTab] = useState<"email" | "inmail">("email");
+  const [customHook, setCustomHook] = useState("");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const { data: parsedResume } = useQuery({
+    queryKey: ["primary-resume-followup"],
+    queryFn: fetchPrimaryResumeForFollowUp,
+    enabled: isOpen,
+    staleTime: 5 * 60_000,
+  });
 
   const schedule: FollowUpScheduleItem[] = useMemo(() => {
     return generateApplicationFollowUpSchedule({
@@ -54,18 +99,12 @@ export function FollowUpActionsDrawer({
   }, [application]);
 
   const activeDraft: GeneratedFollowUpDraft = useMemo(() => {
-    const context = {
-      candidateName: "Alex Rivera",
-      candidateEmail: application.contact?.email || "recruiter@target.com",
-      companyName: application.company,
-      roleTitle: application.role,
-      contactName: application.contact?.name,
-      appliedDate: application.appliedDate,
-      recentCompanyNews: `${application.company}'s recent platform expansion`,
-      technicalInsightHook: "scaling distributed query pipelines with sub-100ms latency",
-      portfolioUrl: "https://github.com/alexrivera/distributed-streams",
-      interviewTopicsDiscussed: ["distributed streaming architectures", "p99 database latency"],
-    };
+    const context = buildFollowUpContext({
+      application,
+      user,
+      parsedResume,
+      customHook,
+    });
 
     if (selectedType === "FOLLOW_UP_2") {
       return generateFollowUp2Graceful(context);
@@ -74,12 +113,10 @@ export function FollowUpActionsDrawer({
       return generatePostInterviewThankYou(context);
     }
     return generateFollowUp1ValueAdd(context);
-  }, [application, selectedType]);
-
-  if (!isOpen) return null;
+  }, [application, user, parsedResume, customHook, selectedType]);
 
   const handleCopy = (key: string, text: string, label: string) => {
-    navigator.clipboard.writeText(text);
+    navigator.clipboard?.writeText(text);
     setCopiedKey(key);
     toast.success("Copied to clipboard", {
       description: `${label} ready to paste.`,
@@ -105,197 +142,154 @@ export function FollowUpActionsDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs">
-      <div className="relative w-full max-w-2xl bg-[#FFFFFF] border border-[#E5E1D8] rounded-3xl shadow-2xl p-6 sm:p-8 space-y-6 max-h-[90vh] overflow-y-auto">
-        {/* Header */}
-        <div className="flex items-start justify-between pb-4 border-b border-[#E5E1D8]">
-          <div className="space-y-1">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#EDF3F7] text-[#2D5F8A] border border-[#2D5F8A]/20 text-[11px] font-bold uppercase tracking-wider">
-              <Clock size={13} weight="bold" />
-              <span>Automated Follow-Up Engine</span>
-            </div>
-            <h2 className="text-xl sm:text-2xl font-bold text-[#16213A] tracking-tight">
-              Follow-Up Cadence &middot;{" "}
-              <span className="font-serif italic font-normal text-[#2D5F8A]">
-                {application.company}
-              </span>
-            </h2>
-            <p className="text-xs text-[#5B6478]">
-              {application.role} &bull; Applied: {application.appliedDate || "Recently"}
+    <Modal size="xl" isOpen={isOpen} onOpenChange={(open) => !open && onClose()}>
+      <ModalHeader
+        title={`Follow-Up Cadence · ${application.company}`}
+        description={`${application.role} · Applied: ${application.appliedDate || "Recently"}`}
+      />
+
+      <ModalBody>
+        <div className="space-y-5 pt-1">
+          <div className="space-y-2">
+            <p className="text-caption-1-semibold text-text-secondary">
+              Follow-up milestone schedule
             </p>
-          </div>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+              {schedule.map((item) => {
+                const isSelected = selectedType === item.type;
+                const typeLabel =
+                  item.type === "FOLLOW_UP_1"
+                    ? "Follow-Up #1"
+                    : item.type === "FOLLOW_UP_2"
+                    ? "Follow-Up #2"
+                    : "Thank-You Note";
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-h-[44px] min-w-[44px] rounded-full p-2 text-[#5B6478] hover:text-[#16213A] hover:bg-[#FAF7F0] flex items-center justify-center transition-all active:scale-[0.98]"
-            aria-label="Close drawer"
-          >
-            <X size={20} />
-          </button>
-        </div>
-
-        {/* Cadence Timeline Selector */}
-        <div className="space-y-2">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-[#5B6478]">
-            Follow-Up Milestone Schedule
-          </span>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            {schedule.map((item) => {
-              const isSelected = selectedType === item.type;
-              const typeLabel =
-                item.type === "FOLLOW_UP_1"
-                  ? "Follow-Up #1"
-                  : item.type === "FOLLOW_UP_2"
-                  ? "Follow-Up #2"
-                  : "Thank-You Note";
-
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setSelectedType(item.type)}
-                  className={`p-3 rounded-2xl border text-start transition-all active:scale-[0.98] ${
-                    isSelected
-                      ? "bg-[#FAF7F0] border-[#2D5F8A] ring-1 ring-[#2D5F8A]"
-                      : "bg-white border-[#E5E1D8] hover:border-[#2D5F8A]/40"
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-xs font-bold text-[#16213A]">{typeLabel}</span>
-                    <span
-                      className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${
-                        item.status === "DUE_TODAY"
-                          ? "bg-amber-100 text-amber-800"
-                          : item.status === "OVERDUE"
-                          ? "bg-rose-100 text-rose-800"
-                          : "bg-slate-100 text-slate-700"
-                      }`}
-                    >
-                      {item.status.replace("_", " ")}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-[#5B6478]">
-                    Due: <strong className="text-[#16213A] font-mono">{item.scheduledDate}</strong>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Channel Format Switcher */}
-        <div className="flex items-center justify-between pt-2">
-          <div className="flex items-center gap-1.5 bg-[#FAF7F0] p-1 rounded-xl border border-[#E5E1D8]">
-            <button
-              type="button"
-              onClick={() => setActiveChannelTab("email")}
-              className={`min-h-[44px] px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all active:scale-[0.98] ${
-                activeChannelTab === "email"
-                  ? "bg-[#16213A] text-white shadow-xs"
-                  : "text-[#5B6478] hover:text-[#16213A]"
-              }`}
-            >
-              <EnvelopeSimple size={15} />
-              <span>Email Draft</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveChannelTab("inmail")}
-              className={`min-h-[44px] px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all active:scale-[0.98] ${
-                activeChannelTab === "inmail"
-                  ? "bg-[#16213A] text-white shadow-xs"
-                  : "text-[#5B6478] hover:text-[#16213A]"
-              }`}
-            >
-              <LinkedinLogo size={15} />
-              <span>LinkedIn InMail (&le;300 chars)</span>
-            </button>
-          </div>
-
-          <span className="text-xs font-mono text-[#5B6478]">
-            {activeChannelTab === "email"
-              ? `${activeDraft.wordCount} words`
-              : `${activeDraft.inMailCharacterCount}/300 chars`}
-          </span>
-        </div>
-
-        {/* Message Draft Box */}
-        <div className="bg-[#FAF7F0] border border-[#E5E1D8] rounded-2xl p-4 sm:p-5 space-y-3">
-          {activeChannelTab === "email" && (
-            <div className="pb-2 border-b border-[#E5E1D8]/80 text-xs">
-              <span className="font-semibold text-[#5B6478]">Subject: </span>
-              <span className="font-medium text-[#16213A]">{activeDraft.subject}</span>
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setSelectedType(item.type)}
+                    className={cx(
+                      "min-h-11 rounded-2xl border p-3 text-start outline-none motion-safe:transition-colors focus-visible:ring-2 focus-visible:ring-border-focus-ring",
+                      isSelected
+                        ? "border-accent-700 bg-background-secondary-default ring-1 ring-accent-700"
+                        : "border-border-button-default bg-background-primary-default hover:border-border-button-hover"
+                    )}
+                  >
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <span className="text-body-2-medium text-text-primary">{typeLabel}</span>
+                      <Chip variant="caption" color={scheduleStatusColor(item.status)}>
+                        {item.status.replace(/_/g, " ")}
+                      </Chip>
+                    </div>
+                    <p className="text-caption-1-regular text-text-secondary">
+                      Due: <span className="font-mono tabular-nums text-text-primary">{item.scheduledDate}</span>
+                    </p>
+                  </button>
+                );
+              })}
             </div>
+          </div>
+
+          {selectedType === "FOLLOW_UP_1" && (
+            <Input
+              label="Optional value-add hook"
+              placeholder={`e.g. recent ${application.company} launch or matching project`}
+              value={customHook}
+              onChange={setCustomHook}
+              hint="Defaults to your verified resume skills and role priorities if left blank."
+            />
           )}
 
-          <div className="text-xs font-sans text-[#16213A] leading-relaxed whitespace-pre-wrap">
-            {activeChannelTab === "email" ? activeDraft.emailBody : activeDraft.inMailDraft}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <SegmentedControl
+              aria-label="Follow-up channel"
+              selectedKeys={[activeChannelTab]}
+              onSelectionChange={(keys) => {
+                const next = Array.from(keys)[0];
+                if (next === "email" || next === "inmail") {
+                  setActiveChannelTab(next);
+                }
+              }}
+            >
+              <SegmentedControlItem id="email">
+                <span className="inline-flex min-h-9 items-center gap-1.5">
+                  <RiMailLine className="size-4" aria-hidden="true" />
+                  <span>Email Draft</span>
+                </span>
+              </SegmentedControlItem>
+              <SegmentedControlItem id="inmail">
+                <span className="inline-flex min-h-9 items-center gap-1.5">
+                  <RiLinkedinBoxLine className="size-4" aria-hidden="true" />
+                  <span>InMail (≤300 chars)</span>
+                </span>
+              </SegmentedControlItem>
+            </SegmentedControl>
+
+            <span className="font-mono text-caption-1-regular tabular-nums text-text-secondary">
+              {activeChannelTab === "email"
+                ? `${activeDraft.wordCount} words`
+                : `${activeDraft.inMailCharacterCount}/300 chars`}
+            </span>
+          </div>
+
+          <div className="space-y-3 rounded-2xl border border-separator-border bg-background-secondary-default p-4 sm:p-5">
+            {activeChannelTab === "email" && (
+              <div className="border-b border-separator-border pb-2.5 text-body-2-regular">
+                <span className="text-text-secondary">Subject: </span>
+                <span className="text-body-2-medium text-text-primary">{activeDraft.subject}</span>
+              </div>
+            )}
+
+            <div className="whitespace-pre-wrap text-body-2-regular leading-relaxed text-text-primary">
+              {activeChannelTab === "email" ? activeDraft.emailBody : activeDraft.inMailDraft}
+            </div>
           </div>
         </div>
+      </ModalBody>
 
-        {/* Multi-Channel Action Buttons (Apple HIG compliant) */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
-          <div className="flex items-center gap-2 w-full sm:w-auto">
+      <ModalFooter>
+        <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-2">
             {activeChannelTab === "email" ? (
               <>
-                <a
+                <ButtonLink
                   href={activeDraft.mailtoUrl}
-                  className="min-h-[44px] flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-[#16213A] hover:bg-[#0D1527] text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-xs transition-all active:scale-[0.98]"
+                  className="min-h-11"
+                  leadingIcon={RiExternalLinkLine}
                 >
-                  <ArrowSquareOut size={15} />
-                  <span>Launch Mail Client</span>
-                </a>
-                <button
-                  type="button"
+                  Launch Mail Client
+                </ButtonLink>
+                <Button
+                  variant="secondary"
+                  className="min-h-11"
+                  leadingIcon={copiedKey === "email_body" ? RiCheckLine : RiFileCopyLine}
                   onClick={() => handleCopy("email_body", activeDraft.emailBody, "Email Draft")}
-                  className="min-h-[44px] flex-1 sm:flex-none px-4 py-2.5 rounded-xl border border-[#E5E1D8] bg-white hover:border-[#2D5F8A] text-[#16213A] text-xs font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-[0.98]"
                 >
-                  {copiedKey === "email_body" ? (
-                    <>
-                      <Check size={14} className="text-emerald-600" />
-                      <span className="text-emerald-700">Copied</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy size={14} />
-                      <span>Copy Body</span>
-                    </>
-                  )}
-                </button>
+                  {copiedKey === "email_body" ? "Copied" : "Copy Body"}
+                </Button>
               </>
             ) : (
-              <button
-                type="button"
+              <Button
+                className="min-h-11"
+                leadingIcon={copiedKey === "inmail_text" ? RiCheckLine : RiFileCopyLine}
                 onClick={() => handleCopy("inmail_text", activeDraft.inMailDraft, "LinkedIn InMail")}
-                className="min-h-[44px] w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#0A66C2] hover:bg-[#084e96] text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-xs transition-all active:scale-[0.98]"
               >
-                {copiedKey === "inmail_text" ? (
-                  <>
-                    <Check size={15} />
-                    <span>Copied InMail</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy size={15} />
-                    <span>Copy 300-Char InMail</span>
-                  </>
-                )}
-              </button>
+                {copiedKey === "inmail_text" ? "Copied InMail" : "Copy 300-Char InMail"}
+              </Button>
             )}
           </div>
 
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            className="min-h-11"
+            leadingIcon={RiCalendarCheckLine}
             onClick={handleLogFollowUpSent}
-            className="min-h-[44px] w-full sm:w-auto px-4 py-2.5 rounded-xl border border-[#2D5F8A]/30 bg-[#EDF3F7] hover:bg-[#E3EDF5] text-[#2D5F8A] text-xs font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-[0.98]"
           >
-            <CalendarCheck size={15} />
-            <span>Mark Sent &amp; Log Note</span>
-          </button>
+            Mark Sent &amp; Log Note
+          </Button>
         </div>
-      </div>
-    </div>
+      </ModalFooter>
+    </Modal>
   );
 }
-
