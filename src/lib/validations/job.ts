@@ -20,6 +20,8 @@ export const jobQuerySchema = z.object({
   platform: z.enum(["GREENHOUSE", "LEVER", "ASHBY", "WORKABLE", "SMARTRECRUITERS", "RECRUITEE", "WORKDAY", "OTHER"]).optional(),
   location: z.string().trim().max(120).optional(),
   locations: csvTagSchema,
+  localLocation: z.string().trim().max(120).optional(),
+  mix: z.enum(["default", "local_remote"]).optional(),
   excludedKeywords: csvTagSchema,
   jobType: z.enum(["ALL", "FULL_TIME", "CONTRACT", "INTERNSHIP"]).optional(),
   experience: z.enum(["ALL", "ENTRY", "MID", "SENIOR"]).optional(),

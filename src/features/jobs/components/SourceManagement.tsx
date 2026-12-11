@@ -7,6 +7,7 @@ import { Input } from "@/components/base/input/input";
 import { Chip } from "@/components/base/badges/chip";
 import { ScheduledSources } from "./ScheduledSources";
 import { FreehireImporter } from "./FreehireImporter";
+import { CareerPageScraper } from "./CareerPageScraper";
 import { ingestionRequestSchema, ingestionCountsSchema, ingestionSourceSchema, type IngestionSource } from "@/lib/validations/jobIngestion";
 import { z } from "zod";
 
@@ -210,5 +211,6 @@ export function SourceManagement() {
         {leads.status === "ready" && (leads.items.length === 0 ? <p className="mt-2 text-body-2-regular">No supported boards found.</p> : <><ul className="mt-3 grid gap-2">{leads.items.slice(leads.page * 5, leads.page * 5 + 5).map((lead) => <li key={`${lead.platform}:${lead.board}`} className="flex flex-wrap items-center justify-between gap-2"><span className="text-body-2-regular">{lead.board} · {lead.platform}</span><div className="flex flex-wrap gap-2"><ButtonLink href={boardReviewUrl(lead)} target="_blank" rel="noopener noreferrer" variant="secondary" className="min-h-11" trailingIcon={RiExternalLinkLine}>Review board<span className="sr-only"> (opens in a new tab)</span></ButtonLink><Button variant="secondary" className="min-h-11" disabled={ingestion.busy} onClick={() => { setBoard(lead.board); setPlatform(lead.platform); }}>Select board</Button></div></li>)}</ul><div className="mt-3 flex items-center gap-2"><Button variant="secondary" className="min-h-11" disabled={leads.page === 0} onClick={() => setLeads((value) => ({ ...value, page: value.page - 1 }))}>Previous</Button><span className="text-body-2-regular">{leads.page + 1} / {Math.ceil(leads.items.length / 5)}</span><Button variant="secondary" className="min-h-11" disabled={(leads.page + 1) * 5 >= leads.items.length} onClick={() => setLeads((value) => ({ ...value, page: value.page + 1 }))}>Next</Button></div></>)}
       </div><ScheduledSources platform={platform} board={board} /></section>
     <FreehireImporter />
+    <CareerPageScraper />
   </div>;
 }

@@ -16,7 +16,9 @@ import {
 import { step1ImportSchema, type Step1ImportInput } from "@/lib/validations/onboarding";
 import type { ResumeParsedData } from "@/lib/validations/resume";
 import { importOnboardingResume, loadSavedOnboardingResume } from "@/features/onboarding/importResume";
+import { AgentThinking } from "@/components/application/agent-thinking/agent-thinking";
 import { Button } from "@/components/base/buttons/button";
+import { ProgressBar } from "@/components/base/progress/progress";
 
 interface Step1ImportProps {
   initialData?: Partial<Step1ImportInput>;
@@ -273,11 +275,17 @@ export function Step1Import({ initialData, onComplete }: Step1ImportProps) {
 
           {/* Extraction Streaming Progress Overlay */}
           {isProcessing && (
-            <div className="p-4 bg-[#FFFFFF] rounded-xl border border-[#2D5F8A]/20 space-y-2.5 animate-fadeIn">
-              <div className="flex items-center gap-2 text-xs font-semibold text-[#2D5F8A]">
-                <SpinnerGap size={16} className="animate-spin" />
-                <span>Processing your document...</span>
-              </div>
+            <div className="p-4 bg-[#FFFFFF] rounded-xl border border-[#2D5F8A]/20 space-y-3 animate-fadeIn">
+              <AgentThinking
+                variant="infinity"
+                tone="accent"
+                label="Processing your document"
+              />
+              <ProgressBar
+                label="Ingestion progress"
+                value={processStep >= 3 ? 100 : processStep === 2 ? 70 : 30}
+                size="md"
+              />
               <div className="space-y-1.5 text-xs text-[#5B6478]">
                 <div
                   className={`flex items-center gap-2 transition-opacity ${

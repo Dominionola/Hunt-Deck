@@ -4,14 +4,24 @@ import { createHash } from "node:crypto";
 import { db } from "@/lib/db";
 import { ingestionCheckpointSchema, ingestionJobSchema, type IngestionJob, type IngestionCounts, type IngestionSource } from "@/lib/validations/jobIngestion";
 import { freehireIngestionJobSchema, type FreehireIngestionJob } from "@/lib/validations/freehire";
+import { careerPageIngestionJobSchema, type CareerPageIngestionJob } from "@/lib/validations/careerPage";
 import { fetchPublicBoard, BoardRequestError } from "@/services/jobs/adapters/publicBoard";
 import { fetchFreehireJobs } from "@/services/jobs/adapters/freehireAdapter";
+import { scrapeCareerPage } from "@/services/jobs/adapters/careerPageAdapter";
+import {
+  discoverAndScrapeCareerPages,
+  ROTATING_DISCOVERY_LOCATIONS,
+} from "@/services/jobs/careerDiscoveryService";
 import { persistIngestedJob } from "@/services/jobs/persistJob";
 import { isTransientResumeError } from "./resumeProcessor";
 import { redisConnectionOptions } from "./resumeQueue";
 import { JOB_INGESTION_QUEUE, closeJobIngestionQueue, type AnyJobIngestionPayload } from "./jobIngestionQueue";
 import { processObservedJobIngestion } from "./observedJobIngestion";
-import { isScheduledSourceApproved, dispatchApprovedSources } from "@/services/jobs/approvedSources";
+import {
+  isScheduledSourceApproved,
+  isScheduledCareerPageApproved,
+  dispatchApprovedSources,
+} from "@/services/jobs/approvedSources";
 
 interface Dependencies {
   fetchBoard: typeof fetchPublicBoard;
@@ -25,6 +35,84 @@ interface FreehireDependencies {
   persist: typeof persistIngestedJob;
   allowQuery: (data: FreehireIngestionJob) => Promise<boolean>;
   authorized: (userId: string) => Promise<boolean>;
+}
+
+interface CareerPageDependencies {
+  scrapePage: typeof scrapeCareerPage;
+  persist: typeof persistIngestedJob;
+  allowUrl: (url: string) => Promise<boolean>;
+  authorized: (userId: string) => Promise<boolean>;
+  allowSchedule?: (data: CareerPageIngestionJob) => Promise<boolean>;
+}
+
+export async function processCareerPageIngestion(
+  job: Job<CareerPageIngestionJob, IngestionCounts>,
+  deps: CareerPageDependencies
+): Promise<IngestionCounts> {
+  try {
+    const data = careerPageIngestionJobSchema.parse(job.data);
+    if (!(await deps.authorized(data.userId))) {
+      throw new UnrecoverableError("Ingestion authorization unavailable.");
+    }
+    if (data.scheduleId) {
+      const checkSchedule = deps.allowSchedule ?? isScheduledCareerPageApproved;
+      if (!(await checkSchedule(data))) {
+        throw new UnrecoverableError("Ingestion authorization unavailable.");
+      }
+    }
+    if (!(await deps.allowUrl(data.url))) {
+      throw new BoardRequestError(true);
+    }
+
+    const result: IngestionCounts = {
+      fetched: 0,
+      selected: 0,
+      saved: 0,
+      failed: 0,
+      embedded: 0,
+      sourcesFailed: 0,
+      incompleteSources: 0,
+    };
+
+    const batch = await deps.scrapePage({
+      url: data.url,
+      companyName: data.companyName,
+      defaultLocation: data.defaultLocation,
+      maxJobs: data.maxJobs,
+      followDetailPages: data.followDetailPages,
+    });
+
+    result.fetched = batch.fetched;
+    result.selected = batch.selected;
+    result.failed = batch.invalid;
+
+    const total = Math.max(1, batch.jobs.length);
+    for (let i = 0; i < batch.jobs.length; i++) {
+      const posting = batch.jobs[i];
+      try {
+        const saved = await deps.persist(posting);
+        result.saved++;
+        if (saved.embedded) result.embedded++;
+      } catch (error) {
+        if (isTransientResumeError(error)) throw error;
+        result.failed++;
+      }
+      const pct = Math.min(99, Math.floor(((i + 1) / total) * 100));
+      await job.updateProgress(pct).catch(() => {});
+    }
+
+    await job.log(JSON.stringify(result));
+    await job.updateProgress(100);
+    return result;
+  } catch (error) {
+    if (error instanceof UnrecoverableError) {
+      throw new UnrecoverableError("Ingestion authorization unavailable.");
+    }
+    if ((error instanceof BoardRequestError && error.transient) || isTransientResumeError(error)) {
+      throw new Error("Job ingestion temporarily unavailable.");
+    }
+    throw new UnrecoverableError("Job ingestion failed.");
+  }
 }
 
 export async function processFreehireIngestion(
@@ -170,6 +258,17 @@ export function startJobIngestionWorker() {
           authorized: isAdmin,
         });
       }
+      if (job.name === "ingest-career-page") {
+        return processCareerPageIngestion(job as Job<CareerPageIngestionJob, IngestionCounts>, {
+          scrapePage: scrapeCareerPage,
+          persist: persistIngestedJob,
+          allowUrl: async (url) => {
+            const hash = createHash("sha256").update(`career-page:${url}`).digest("hex");
+            return (await limiter.set(`huntdeck:career-page:${hash}`, "1", "PX", 30000, "NX")) === "OK";
+          },
+          authorized: isAdmin,
+        });
+      }
       return processIngestion(job as Job<IngestionJob, IngestionCounts>, {
         fetchBoard: fetchPublicBoard,
         persist: persistIngestedJob,
@@ -184,13 +283,27 @@ export function startJobIngestionWorker() {
   );
 
   let scheduleTask: Promise<void> | undefined;
+  let discoveryTask: Promise<void> | undefined;
   const timer = process.env.JOB_SOURCE_SCHEDULER_ENABLED === "1" ? setInterval(() => {
-    if (scheduleTask) return;
-    scheduleTask = dispatchApprovedSources().then((result) => {
-      if (result.dispatched || result.failed) console.info(JSON.stringify({ event: "source_schedule_tick", ...result }));
-    }).catch(() => { console.error(JSON.stringify({ event: "source_schedule_unavailable" })); }).finally(() => { scheduleTask = undefined; });
+    if (!scheduleTask) {
+      scheduleTask = dispatchApprovedSources().then((result) => {
+        if (result.dispatched || result.failed) console.info(JSON.stringify({ event: "source_schedule_tick", ...result }));
+      }).catch(() => { console.error(JSON.stringify({ event: "source_schedule_unavailable" })); }).finally(() => { scheduleTask = undefined; });
+    }
+    if (!discoveryTask) {
+      discoveryTask = (async () => {
+        const lock = await limiter.set("huntdeck:auto-career-discovery:v1", "1", "EX", 21600, "NX").catch(() => null);
+        if (lock !== "OK") return;
+        const idxRaw = await limiter.incr("huntdeck:auto-career-discovery:idx").catch(() => 1);
+        const location = ROTATING_DISCOVERY_LOCATIONS[(idxRaw - 1) % ROTATING_DISCOVERY_LOCATIONS.length];
+        const discovered = await discoverAndScrapeCareerPages({ location, maxSites: 4, autoSchedule: true });
+        if (discovered.probed || discovered.saved) {
+          console.info(JSON.stringify({ event: "career_discovery_tick", location, probed: discovered.probed, saved: discovered.saved }));
+        }
+      })().catch(() => {}).finally(() => { discoveryTask = undefined; });
+    }
   }, 60000) : undefined;
   if (timer) console.info(JSON.stringify({ event: "source_scheduler_started" }));
   timer?.unref();
-  return { worker, close: async () => { if (timer) clearInterval(timer); await scheduleTask; await worker.close(); if (timer) await closeJobIngestionQueue(); limiter.disconnect(); } };
+  return { worker, close: async () => { if (timer) clearInterval(timer); await scheduleTask; await discoveryTask; await worker.close(); if (timer) await closeJobIngestionQueue(); limiter.disconnect(); } };
 }

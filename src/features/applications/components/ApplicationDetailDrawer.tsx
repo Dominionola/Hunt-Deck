@@ -22,7 +22,9 @@ import {
   ModalFooter,
   ModalHeader,
 } from "@/components/base/modal/modal";
+import { AgentThinking } from "@/components/application/agent-thinking/agent-thinking";
 import { Button } from "@/components/base/buttons/button";
+import { ProgressBar } from "@/components/base/progress/progress";
 import { toast } from "@/components/base/toast/toast";
 import { PipelineApplication, PipelineStage, STAGES } from "../types";
 import { FollowUpActionsDrawer } from "./FollowUpActionsDrawer";
@@ -410,6 +412,21 @@ export function ApplicationDetailDrawer({
                   <span>{isRunningApply ? "Auditing & pre-filling…" : "Run Pre-Flight & Pre-Fill"}</span>
                 </button>
               </div>
+
+              {isRunningApply && (
+                <div className="space-y-2.5 rounded-xl border border-border-button-default bg-background-secondary-default p-3">
+                  <AgentThinking
+                    variant="spin"
+                    tone="accent"
+                    label="Running Supervised Apply pre-flight & ATS field mapping"
+                  />
+                  <ProgressBar
+                    isIndeterminate
+                    aria-label="Running Supervised Apply pre-flight"
+                    size="sm"
+                  />
+                </div>
+              )}
 
               {activeApplyReport ? (
                 <div className="rounded-xl bg-[#FAF7F0] border border-[#E5E1D8] p-3 space-y-2 text-xs text-[#16213A]">

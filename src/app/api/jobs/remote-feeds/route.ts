@@ -7,6 +7,7 @@ import { fetchJobicyJobs } from "@/services/jobs/adapters/jobicyAdapter";
 import { fetchArbeitnowJobs } from "@/services/jobs/adapters/arbeitnowAdapter";
 import { fetchRemotiveJobs } from "@/services/jobs/adapters/remotiveAdapter";
 import { BoardRequestError } from "@/services/jobs/adapters/publicBoard";
+import { persistScrapedJobsBestEffort } from "@/services/jobs/persistScrapedBatch";
 import { getOrSetCached } from "@/lib/cache";
 import { redis } from "@/lib/redis";
 
@@ -85,6 +86,7 @@ export async function GET(request: Request) {
             geo: parsed.data.geo,
             limit: parsed.data.limit,
           });
+          await persistScrapedJobsBestEffort(result.items);
           return {
             success: true as const,
             provider: result.provider,
@@ -100,6 +102,7 @@ export async function GET(request: Request) {
             query: parsed.data.q,
             limit: parsed.data.limit,
           });
+          await persistScrapedJobsBestEffort(result.items);
           return {
             success: true as const,
             provider: result.provider,
@@ -117,6 +120,7 @@ export async function GET(request: Request) {
             cursor: parsed.data.cursor,
             limit: parsed.data.limit,
           });
+          await persistScrapedJobsBestEffort(result.jobs);
           return {
             success: true as const,
             provider: result.provider,
@@ -131,6 +135,7 @@ export async function GET(request: Request) {
           cursor: parsed.data.cursor,
           limit: parsed.data.limit,
         });
+        await persistScrapedJobsBestEffort(result.jobs);
         return {
           success: true as const,
           provider: result.provider,

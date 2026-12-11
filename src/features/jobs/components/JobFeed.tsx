@@ -413,6 +413,16 @@ export function JobFeed() {
         fetch(`/api/jobs/remote-feeds?provider=remotive&limit=8${remoteQuery}`, { signal }),
         fetch(`/api/jobs/global-search?limit=8${remoteQuery}${globalLoc}`, { signal }),
         fetch(`/api/jobs/hacker-news?limit=10${query ? `&search=${encodeURIComponent(query)}` : ""}`, { signal }),
+        ...(selectedLocations[0]
+          ? [
+              fetch("/api/jobs/discover-location", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ location: selectedLocations[0] }),
+                signal,
+              }),
+            ]
+          : []),
       ]);
 
       const seen = new Set<string>();

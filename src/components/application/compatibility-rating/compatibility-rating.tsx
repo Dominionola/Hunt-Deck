@@ -83,7 +83,7 @@ function InfoPopover({
         onClick={(event) => event.stopPropagation()}
         className="min-h-11 min-w-11 sm:min-h-7 sm:min-w-7 text-text-tertiary hover:text-text-primary"
       />
-      <Popover showArrow className="w-80">
+      <Popover showArrow className="w-[min(20rem,calc(100vw-2rem))]">
         <PopoverHeader title={label} description={explanation} />
         {factors && factors.length > 0 ? <FactorMeters factors={factors} /> : null}
       </Popover>
@@ -187,16 +187,16 @@ export function CompatibilityRating({
   return (
     <div
       className={cx(
-        "rounded-xl border border-border-button-default bg-background-secondary-default px-3 py-2.5",
+        "min-w-0 rounded-xl border border-border-button-default bg-background-secondary-default px-3 py-2.5",
         className
       )}
     >
-      <div className="mb-1.5 flex items-center justify-between gap-2">
+      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <div className="flex min-w-0 items-center gap-1.5">
           <span className="truncate text-caption-1-semibold text-text-secondary">{label}</span>
           <InfoPopover label={label} explanation={explanation} factors={factors} />
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5">
           <Chip variant="caption" color={tier.chipColor}>
             {tier.bandLabel}
           </Chip>

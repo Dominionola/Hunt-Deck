@@ -32,7 +32,11 @@ export function buildRegionPrismaWhere(scope?: RegionScope): Prisma.JobPostingWh
     { location: { contains: "(US)", mode: "insensitive" } },
     { location: { contains: "United States", mode: "insensitive" } },
     { location: { contains: "USA", mode: "insensitive" } },
+    { location: { contains: "U.S.A", mode: "insensitive" } },
     { location: { contains: "US Only", mode: "insensitive" } },
+    { location: { contains: "US-only", mode: "insensitive" } },
+    { title: { contains: "U.S.A Only", mode: "insensitive" } },
+    { title: { contains: "US Only", mode: "insensitive" } },
   ];
 
   if (scope === "WORLDWIDE") {

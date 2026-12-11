@@ -14,6 +14,7 @@ import {
   RiSparklingLine,
   RiUploadCloud2Line,
 } from "@remixicon/react";
+import { AgentThinking } from "@/components/application/agent-thinking/agent-thinking";
 import { Chip } from "@/components/base/badges/chip";
 import { Button, ButtonLink } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
@@ -998,6 +999,15 @@ export function ResumeHubClient({
                         {savingMaster ? "Optimizing…" : "Optimize for 1 page"}
                       </Button>
                     )}
+                    {bulkLoading && (
+                      <div className="w-full pt-1">
+                        <AgentThinking
+                          variant="stars"
+                          tone="accent"
+                          label="Auditing bullets & preparing AI preview"
+                        />
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -1608,15 +1618,24 @@ export function ResumeHubClient({
                 />
               </div>
 
-              <Button
-                variant="primary"
-                leadingIcon={RiSparklingLine}
-                className="min-h-11"
-                disabled={draftingEntry}
-                onClick={() => void handleDraftEntryWithAi()}
-              >
-                {draftingEntry ? "Drafting with AI…" : "Draft with AI"}
-              </Button>
+              <div className="flex flex-wrap items-center gap-3">
+                <Button
+                  variant="primary"
+                  leadingIcon={RiSparklingLine}
+                  className="min-h-11"
+                  disabled={draftingEntry}
+                  onClick={() => void handleDraftEntryWithAi()}
+                >
+                  {draftingEntry ? "Drafting with AI…" : "Draft with AI"}
+                </Button>
+                {draftingEntry && (
+                  <AgentThinking
+                    variant="spin"
+                    tone="accent"
+                    label="Drafting structured experience"
+                  />
+                )}
+              </div>
 
               {draftedEntryPreview && (
                 <div className="space-y-3 rounded-2xl border border-border-button-default bg-background-secondary-default p-4">
@@ -1763,15 +1782,24 @@ export function ResumeHubClient({
                         />
                       </div>
 
-                      <Button
-                        variant="primary"
-                        leadingIcon={RiSparklingLine}
-                        className="min-h-11"
-                        disabled={coachLoading}
-                        onClick={() => void handleRunBulletCoach()}
-                      >
-                        {coachLoading ? "Rewriting…" : "Rewrite with AI"}
-                      </Button>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <Button
+                          variant="primary"
+                          leadingIcon={RiSparklingLine}
+                          className="min-h-11"
+                          disabled={coachLoading}
+                          onClick={() => void handleRunBulletCoach()}
+                        >
+                          {coachLoading ? "Rewriting…" : "Rewrite with AI"}
+                        </Button>
+                        {coachLoading && (
+                          <AgentThinking
+                            variant="wave"
+                            tone="accent"
+                            label="Rewriting bullet with X-Y-Z framing"
+                          />
+                        )}
+                      </div>
 
                       {coachSuggestion && (
                         <div className="space-y-2 rounded-xl border border-border-button-default bg-background-primary-default p-3.5">

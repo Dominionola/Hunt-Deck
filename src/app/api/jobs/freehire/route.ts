@@ -4,6 +4,7 @@ import { getAuthenticatedUser } from "@/services/auth/serverAuth";
 import { freehireLiveSearchQuerySchema } from "@/lib/validations/freehire";
 import { fetchFreehireJobs } from "@/services/jobs/adapters/freehireAdapter";
 import { BoardRequestError } from "@/services/jobs/adapters/publicBoard";
+import { persistScrapedJobsBestEffort } from "@/services/jobs/persistScrapedBatch";
 import { getOrSetCached } from "@/lib/cache";
 import { redis } from "@/lib/redis";
 
@@ -72,6 +73,8 @@ export async function GET(request: Request) {
           limit: parsed.data.limit,
           offset: parsed.data.offset,
         });
+
+        await persistScrapedJobsBestEffort(result.jobs, 6);
 
         return {
           success: true as const,

@@ -22,6 +22,8 @@ export async function getJobs(query: JobQueryInput, userId?: string) {
     platform,
     location,
     locations,
+    localLocation,
+    mix,
     excludedKeywords,
     jobType,
     experience,
@@ -29,6 +31,8 @@ export async function getJobs(query: JobQueryInput, userId?: string) {
     page,
     limit,
   } = query;
+
+  const isLocalRemoteMix = mix === "local_remote" && (!remoteType || remoteType === "ANY");
 
   const andConditions: Prisma.JobPostingWhereInput[] = [];
   if (process.env.JOB_SOURCE_CLOSURE_ENABLED === "1") {
@@ -46,9 +50,11 @@ export async function getJobs(query: JobQueryInput, userId?: string) {
       ]),
     });
   }
-  const regionWhere = buildRegionPrismaWhere(regionScope);
-  if (regionWhere) {
-    andConditions.push(regionWhere);
+  if (!isLocalRemoteMix) {
+    const regionWhere = buildRegionPrismaWhere(regionScope);
+    if (regionWhere) {
+      andConditions.push(regionWhere);
+    }
   }
 
   const where: Prisma.JobPostingWhereInput = andConditions.length ? { AND: andConditions } : {};
@@ -161,40 +167,134 @@ export async function getJobs(query: JobQueryInput, userId?: string) {
     });
   }
 
+  const jobSelect = {
+    id: true,
+    title: true,
+    company: true,
+    description: true,
+    location: true,
+    remoteType: true,
+    atsPlatform: true,
+    applicationUrl: true,
+    postedAt: true,
+    salaryMin: true,
+    salaryMax: true,
+    fitScores: userId
+      ? {
+          where: {
+            resume: { userId, isPrimary: true },
+          },
+          take: 1,
+          select: { overallScore: true, matchingKeywords: true, missingKeywords: true },
+        }
+      : false,
+  } as const;
+
+  const formatJobs = (
+    rows: Awaited<ReturnType<typeof db.jobPosting.findMany<{ select: typeof jobSelect }>>>
+  ) =>
+    rows.map(({ description, ...job }) => {
+      const company = resolveDisplayCompanyName(job.company, description);
+      const snippet = description.slice(0, 1800);
+      return {
+        ...job,
+        company,
+        location: formatCleanLocation(job.location) ?? job.location,
+        companySummary: extractCompanyOneLiner(company, snippet),
+        techStack: extractTechStack(job.title, description),
+      };
+    });
+
   const executeQuery = async () => {
+    if (isLocalRemoteMix) {
+      const halfLimit = Math.max(1, Math.ceil(limit / 2));
+      const localTerms = localLocation
+        ? expandLocationSearchTerms([localLocation])
+        : [];
+      const localWhere: Prisma.JobPostingWhereInput = localTerms.length
+        ? {
+            AND: [
+              where,
+              {
+                OR: localTerms.map((term) => ({
+                  location: { contains: term, mode: "insensitive" },
+                })),
+              },
+            ],
+          }
+        : where;
+      const mixRegionWhere = buildRegionPrismaWhere(regionScope);
+      const remoteWhere: Prisma.JobPostingWhereInput = {
+        AND: [
+          where,
+          { remoteType: "REMOTE_ONLY" },
+          ...(mixRegionWhere ? [mixRegionWhere] : []),
+        ],
+      };
+
+      const [localRows, remoteRows, fallbackRows, total] = await Promise.all([
+        db.jobPosting.findMany({
+          where: localWhere,
+          take: limit,
+          orderBy: { postedAt: "desc" },
+          select: jobSelect,
+        }),
+        db.jobPosting.findMany({
+          where: remoteWhere,
+          take: limit,
+          orderBy: { postedAt: "desc" },
+          select: jobSelect,
+        }),
+        db.jobPosting.findMany({
+          where,
+          take: limit,
+          orderBy: { postedAt: "desc" },
+          select: jobSelect,
+        }),
+        db.jobPosting.count({ where }),
+      ]);
+
+      const mixed: typeof localRows = [];
+      const seen = new Set<string>();
+      const pushUnique = (row: (typeof localRows)[number] | undefined) => {
+        if (!row || seen.has(row.id) || mixed.length >= limit) return;
+        seen.add(row.id);
+        mixed.push(row);
+      };
+
+      for (let i = 0; i < halfLimit; i += 1) {
+        pushUnique(localRows[i]);
+        pushUnique(remoteRows[i]);
+      }
+      for (const row of [...remoteRows, ...localRows, ...fallbackRows]) {
+        if (mixed.length >= limit) break;
+        pushUnique(row);
+      }
+
+      return {
+        items: formatJobs(mixed),
+        pagination: {
+          page,
+          limit,
+          total,
+          totalPages: Math.ceil(total / limit),
+        },
+      };
+    }
+
     const [items, total] = await Promise.all([
       db.jobPosting.findMany({
         where,
         skip: (page - 1) * limit,
         take: limit,
         orderBy: { postedAt: "desc" },
-        select: { id: true, title: true, company: true, description: true, location: true, remoteType: true, atsPlatform: true,
-          applicationUrl: true, postedAt: true, salaryMin: true, salaryMax: true,
-          fitScores: userId
-          ? {
-                where: {
-                  resume: { userId, isPrimary: true },
-                },
-                take: 1,
-                select: { overallScore: true, matchingKeywords: true, missingKeywords: true },
-            }
-          : false },
+        select: jobSelect,
       }),
       db.jobPosting.count({ where }),
     ]);
 
     return {
-      items: items.map(({ description, ...job }) => {
-        const company = resolveDisplayCompanyName(job.company, description);
-        const snippet = description.slice(0, 1800);
-        return {
-          ...job,
-          company,
-          location: formatCleanLocation(job.location) ?? job.location,
-          companySummary: extractCompanyOneLiner(company, snippet),
-          techStack: extractTechStack(job.title, description),
-        };
-      }),
+      items: formatJobs(items),
       pagination: {
         page,
         limit,

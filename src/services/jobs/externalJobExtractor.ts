@@ -21,7 +21,7 @@ export class ExternalJobFetchError extends Error {
   }
 }
 
-function isPrivateIp(ip: string): boolean {
+export function isPrivateIp(ip: string): boolean {
   if (net.isIPv4(ip)) {
     const parts = ip.split(".").map(Number);
     const [a, b] = parts;
@@ -75,7 +75,7 @@ export function isSafePublicHttpUrl(rawUrl: string): boolean {
   return true;
 }
 
-function decodeHtmlEntities(text: string): string {
+export function decodeHtmlEntities(text: string): string {
   return text
     .replace(/&nbsp;/gi, " ")
     .replace(/&amp;/gi, "&")
@@ -89,7 +89,7 @@ function decodeHtmlEntities(text: string): string {
     });
 }
 
-function stripHtmlToText(html: string): string {
+export function stripHtmlToText(html: string): string {
   const withoutNoise = html
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
     .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
@@ -111,7 +111,7 @@ function stripHtmlToText(html: string): string {
     .trim();
 }
 
-function inferCompanyFromUrl(rawUrl: string): string {
+export function inferCompanyFromUrl(rawUrl: string): string {
   try {
     const host = new URL(rawUrl).hostname.replace(/^www\./i, "");
     const parts = host.split(".");
@@ -122,7 +122,7 @@ function inferCompanyFromUrl(rawUrl: string): string {
   }
 }
 
-function inferRemoteType(text: string): ExtractedExternalJob["remoteType"] {
+export function inferRemoteType(text: string): ExtractedExternalJob["remoteType"] {
   const lower = text.toLowerCase();
   if (/\b(fully\s+remote|100%\s+remote|remote[\s-]only|work\s+from\s+anywhere)\b/.test(lower)) {
     return "REMOTE_ONLY";
@@ -139,30 +139,30 @@ function inferRemoteType(text: string): ExtractedExternalJob["remoteType"] {
   return "ANY";
 }
 
-function findJobPostingJsonLd(node: unknown): Record<string, unknown> | null {
-  if (!node || typeof node !== "object") return null;
+export function findAllJobPostingJsonLd(node: unknown): Record<string, unknown>[] {
+  if (!node || typeof node !== "object") return [];
   if (Array.isArray(node)) {
-    for (const item of node) {
-      const found = findJobPostingJsonLd(item);
-      if (found) return found;
-    }
-    return null;
+    return node.flatMap((item) => findAllJobPostingJsonLd(item));
   }
 
   const record = node as Record<string, unknown>;
   const typeValue = record["@type"];
   const types = Array.isArray(typeValue) ? typeValue : [typeValue];
+  const matches: Record<string, unknown>[] = [];
   if (types.some((t) => typeof t === "string" && t.toLowerCase() === "jobposting")) {
-    return record;
+    matches.push(record);
   }
-
   if (Array.isArray(record["@graph"])) {
-    return findJobPostingJsonLd(record["@graph"]);
+    matches.push(...findAllJobPostingJsonLd(record["@graph"]));
   }
-  return null;
+  return matches;
 }
 
-function extractLocationFromJsonLd(jobLocation: unknown): string {
+function findJobPostingJsonLd(node: unknown): Record<string, unknown> | null {
+  return findAllJobPostingJsonLd(node)[0] ?? null;
+}
+
+export function extractLocationFromJsonLd(jobLocation: unknown): string {
   if (!jobLocation) return "";
   const first = Array.isArray(jobLocation) ? jobLocation[0] : jobLocation;
   if (typeof first === "string") return first.trim();
@@ -176,7 +176,7 @@ function extractLocationFromJsonLd(jobLocation: unknown): string {
     .join(", ");
 }
 
-function extractMetaContent(html: string, nameOrProp: string): string {
+export function extractMetaContent(html: string, nameOrProp: string): string {
   const escaped = nameOrProp.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const re1 = new RegExp(
     `<meta[^>]+(?:name|property)=["']${escaped}["'][^>]+content=["']([^"']+)["'][^>]*>`,
@@ -262,52 +262,127 @@ export function extractJobFromHtml(html: string, sourceUrl: string): ExtractedEx
   };
 }
 
-/** Fetches a public job URL safely and extracts title, company, and description. */
-export async function fetchAndExtractExternalJob(url: string): Promise<ExtractedExternalJob> {
-  if (!isSafePublicHttpUrl(url)) {
+export interface FetchPublicHtmlOptions {
+  fetcher?: typeof fetch;
+  dnsLookup?: (hostname: string) => Promise<Array<{ address: string }>>;
+  timeoutMs?: number;
+  maxBytes?: number;
+  requireHttps?: boolean;
+}
+
+/** Ensures a URL uses public HTTP(S) and resolves strictly to public IP addresses. */
+export async function assertSafePublicUrl(
+  rawUrl: string,
+  options: Pick<FetchPublicHtmlOptions, "dnsLookup" | "requireHttps"> = {}
+): Promise<URL> {
+  if (!isSafePublicHttpUrl(rawUrl)) {
     throw new ExternalJobFetchError("Only public http:// or https:// URLs can be imported.", 400);
   }
-
-  const parsed = new URL(url);
+  const parsed = new URL(rawUrl);
+  if (options.requireHttps && parsed.protocol !== "https:") {
+    throw new ExternalJobFetchError("Only public https:// URLs are allowed.", 400);
+  }
+  const lookup = options.dnsLookup ?? ((host: string) => dns.lookup(host, { all: true }));
   try {
-    const records = await dns.lookup(parsed.hostname, { all: true });
-    if (records.some((r) => isPrivateIp(r.address))) {
+    const records = await lookup(parsed.hostname);
+    if (records.length === 0 || records.some((r) => isPrivateIp(r.address))) {
       throw new ExternalJobFetchError("Private or local network URLs are not allowed.", 400);
     }
   } catch (err) {
     if (err instanceof ExternalJobFetchError) throw err;
-    throw new ExternalJobFetchError("Could not resolve that domain. Check the URL or paste the job description manually.", 422);
-  }
-
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; HuntDeckJobImporter/1.0)",
-        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-      },
-      redirect: "follow",
-      signal: AbortSignal.timeout(10_000),
-    });
-  } catch {
     throw new ExternalJobFetchError(
-      "Could not reach that page in time. You can still paste the job title and description directly below.",
+      "Could not resolve that domain. Check the URL or paste the job description manually.",
       422
     );
   }
+  return parsed;
+}
 
-  if (!response.ok) {
-    throw new ExternalJobFetchError(
-      `The site returned HTTP ${response.status} (some boards block automated previews). Paste the job description below to import it anyway.`,
-      422
-    );
+/** Fetches a public HTML page safely, validating every redirect hop against SSRF rules. */
+export async function fetchPublicHtmlSafe(
+  rawUrl: string,
+  options: FetchPublicHtmlOptions = {}
+): Promise<{ html: string; finalUrl: string }> {
+  const fetcher = options.fetcher ?? fetch;
+  const timeoutMs = options.timeoutMs ?? 12_000;
+  const maxBytes = options.maxBytes ?? 2_000_000;
+  let currentUrl = (await assertSafePublicUrl(rawUrl, options)).toString();
+
+  for (let hop = 0; hop < 4; hop++) {
+    let response: Response;
+    try {
+      response = await fetcher(currentUrl, {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (compatible; HuntDeckJobImporter/1.0)",
+          Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        },
+        redirect: "manual",
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch {
+      throw new ExternalJobFetchError(
+        "Could not reach that page in time. You can still paste the job title and description directly below.",
+        422
+      );
+    }
+
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get("location");
+      if (!location) {
+        throw new ExternalJobFetchError("The site returned an incomplete redirect.", 422);
+      }
+      const nextUrl = new URL(location, currentUrl).toString();
+      await assertSafePublicUrl(nextUrl, options);
+      currentUrl = nextUrl;
+      continue;
+    }
+
+    if (!response.ok) {
+      throw new ExternalJobFetchError(
+        `The site returned HTTP ${response.status} (some boards block automated previews). Paste the job description below to import it anyway.`,
+        422
+      );
+    }
+
+    const contentType = response.headers.get("content-type") ?? "";
+    if (contentType && !/html|text|xml/i.test(contentType)) {
+      throw new ExternalJobFetchError(
+        "That URL does not point to a readable web page. Paste the job description below instead.",
+        422
+      );
+    }
+
+    const reader = response.body?.getReader();
+    if (!reader) {
+      const text = (await response.text()).slice(0, maxBytes);
+      return { html: text, finalUrl: currentUrl };
+    }
+
+    const decoder = new TextDecoder();
+    let html = "";
+    let bytes = 0;
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > maxBytes) {
+        await reader.cancel().catch(() => {});
+        break;
+      }
+      html += decoder.decode(value, { stream: true });
+    }
+    html += decoder.decode();
+    return { html, finalUrl: currentUrl };
   }
 
-  const contentType = response.headers.get("content-type") ?? "";
-  if (contentType && !/html|text|xml/i.test(contentType)) {
-    throw new ExternalJobFetchError("That URL does not point to a readable web page. Paste the job description below instead.", 422);
-  }
+  throw new ExternalJobFetchError("Too many redirects while loading that career page.", 422);
+}
 
-  const html = (await response.text()).slice(0, 1_500_000);
-  return extractJobFromHtml(html, url);
+/** Fetches a public job URL safely and extracts title, company, and description. */
+export async function fetchAndExtractExternalJob(url: string): Promise<ExtractedExternalJob> {
+  const { html, finalUrl } = await fetchPublicHtmlSafe(url, {
+    timeoutMs: 10_000,
+    maxBytes: 1_500_000,
+  });
+  return extractJobFromHtml(html, finalUrl);
 }

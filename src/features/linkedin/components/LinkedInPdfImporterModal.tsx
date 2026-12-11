@@ -1,15 +1,16 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useState } from "react";
 import {
   RiCheckLine,
   RiErrorWarningLine,
   RiFilePdfLine,
-  RiUploadCloud2Line,
 } from "@remixicon/react";
-import { cx } from "@/utils/cx";
+import { AgentThinking } from "@/components/application/agent-thinking/agent-thinking";
 import { Button } from "@/components/base/buttons/button";
 import { Chip } from "@/components/base/badges/chip";
+import { FileUpload } from "@/components/base/file-upload/file-upload";
+import { ProgressBar } from "@/components/base/progress/progress";
 import {
   Modal,
   ModalBody,
@@ -54,16 +55,12 @@ export function LinkedInPdfImporterModal({
   const [error, setError] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string>("");
   const [parsedResult, setParsedResult] = useState<ParsedLinkedInPdfResult | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
 
   const resetState = () => {
     setStatus("idle");
     setError(null);
     setFileName("");
     setParsedResult(null);
-    if (inputRef.current) {
-      inputRef.current.value = "";
-    }
   };
 
   const handleOpenChange = (open: boolean) => {
@@ -125,23 +122,6 @@ export function LinkedInPdfImporterModal({
     }
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      void handleFile(file);
-    }
-  };
-
-  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const file = e.dataTransfer.files?.[0];
-    if (file) {
-      void handleFile(file);
-    } else {
-      setStatus("idle");
-    }
-  };
-
   const handleApply = () => {
     if (!parsedResult) return;
     onProfileImported(parsedResult);
@@ -163,63 +143,32 @@ export function LinkedInPdfImporterModal({
 
           <ModalBody className="space-y-4">
             {(status === "idle" || status === "dragging") && (
-              <div
-                role="button"
-                tabIndex={0}
-                onClick={() => inputRef.current?.click()}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    inputRef.current?.click();
-                  }
-                }}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setStatus("dragging");
-                }}
-                onDragLeave={() => setStatus("idle")}
-                onDrop={handleDrop}
-                className={cx(
-                  "flex min-h-48 cursor-pointer flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed p-6 text-center transition-colors",
-                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring",
-                  status === "dragging"
-                    ? "border-border-focus-ring bg-background-secondary-default"
-                    : "border-separator-border bg-background-secondary-default/50 hover:border-border-button-hover",
+              <FileUpload
+                allowedExtensions={["pdf"]}
+                maxBytes={10 * 1024 * 1024}
+                renderFileIcon={() => (
+                  <RiFilePdfLine className="size-6 shrink-0 text-accent-500" aria-hidden="true" />
                 )}
-              >
-                <div className="flex size-12 items-center justify-center rounded-full bg-background-primary-default text-foreground-icon-secondary shadow-xs">
-                  <RiUploadCloud2Line className="size-6" aria-hidden="true" />
-                </div>
-                <div className="space-y-1">
-                  <p className="text-body-medium text-text-primary">
-                    Drop your LinkedIn Profile.pdf here, or click to browse
-                  </p>
-                  <p className="text-caption-1-regular text-text-tertiary">
-                    PDF only, up to 10 MB
-                  </p>
-                </div>
-                <input
-                  ref={inputRef}
-                  type="file"
-                  accept=".pdf,application/pdf"
-                  onChange={handleFileChange}
-                  className="hidden"
-                  aria-label="Upload LinkedIn PDF export"
-                />
-              </div>
+                onUploadComplete={(file) => void handleFile(file)}
+              />
             )}
 
             {status === "uploading" && (
               <div
                 aria-busy="true"
-                className="flex min-h-48 flex-col items-center justify-center gap-3 rounded-2xl border border-separator-border bg-background-secondary-default p-6 text-center"
+                className="flex min-h-48 flex-col items-center justify-center gap-4 rounded-2xl border border-separator-border bg-background-secondary-default p-6 text-center"
               >
-                <div className="h-2 w-48 overflow-hidden rounded-full bg-background-tertiary-default">
-                  <div className="h-full w-2/3 animate-pulse rounded-full bg-button-primary" />
-                </div>
-                <p className="text-body-medium text-text-primary">
-                  Extracting sections from {fileName}…
-                </p>
+                <AgentThinking
+                  variant="spin"
+                  tone="accent"
+                  label={`Extracting sections from ${fileName}`}
+                />
+                <ProgressBar
+                  isIndeterminate
+                  aria-label="Parsing LinkedIn PDF"
+                  size="md"
+                  className="max-w-xs"
+                />
                 <p className="text-caption-1-regular text-text-tertiary">
                   Splitting Headline, About, Experience, and Top Skills in memory.
                 </p>

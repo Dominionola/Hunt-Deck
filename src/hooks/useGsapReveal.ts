@@ -26,17 +26,23 @@ interface UseGsapRevealOptions {
   single?: boolean;
 }
 
+function normalizeGsapEase(ease: string): string {
+  // GSAP 3 does not parse CSS cubic-bezier(...) strings natively; map cleanly to power3.out
+  if (ease.startsWith("cubic-bezier")) return "power3.out";
+  return ease;
+}
+
 export function useGsapReveal<T extends HTMLElement = HTMLDivElement>(
   options: UseGsapRevealOptions = {}
 ) {
   const {
     preset = "fade-up",
     staggerSelector = null,
-    staggerAmount = 0.09,
-    duration = 0.65,
+    staggerAmount = 0.08,
+    duration = 0.56,
     delay = 0,
-    ease = "cubic-bezier(0.16, 1, 0.3, 1)",
-    start = "top 88%",
+    ease = "power3.out",
+    start = "top 90%",
     once = true,
     single = false,
   } = options;
@@ -65,29 +71,42 @@ export function useGsapReveal<T extends HTMLElement = HTMLDivElement>(
     }
 
     const fromVars = buildFromVars(preset);
-    gsap.set(targets, fromVars);
+    const gsapEase = normalizeGsapEase(ease);
 
-    const tl = gsap.timeline({
-      scrollTrigger: {
-        trigger: el,
-        start,
-        once,
-      },
-    });
+    const ctx = gsap.context(() => {
+      gsap.set(targets, { ...fromVars, force3D: true });
 
-    if (targets.length === 1) {
-      tl.to(targets[0], { ...toVars, duration, delay, ease });
-    } else {
-      tl.to(targets, { ...toVars, duration, delay, ease, stagger: staggerAmount });
-    }
+      const tl = gsap.timeline({
+        scrollTrigger: {
+          trigger: el,
+          start,
+          once,
+          invalidateOnRefresh: true,
+        },
+        onComplete: () => {
+          // Clear inline transforms so CSS/Framer hover effects never conflict
+          gsap.set(targets, { clearProps: "transform,opacity" });
+        },
+      });
+
+      if (targets.length === 1) {
+        tl.to(targets[0], { ...toVars, duration, delay, ease: gsapEase, force3D: true });
+      } else {
+        tl.to(targets, {
+          ...toVars,
+          duration,
+          delay,
+          ease: gsapEase,
+          stagger: staggerAmount,
+          force3D: true,
+        });
+      }
+    }, el);
 
     return () => {
-      tl.kill();
-      ScrollTrigger.getAll()
-        .filter((st) => st.vars.trigger === el)
-        .forEach((st) => st.kill());
+      ctx.revert();
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return ref;
@@ -95,22 +114,33 @@ export function useGsapReveal<T extends HTMLElement = HTMLDivElement>(
 
 function buildFromVars(preset: RevealPreset): gsap.TweenVars {
   switch (preset) {
-    case "fade-left":  return { opacity: 0, x: 36, y: 0 };
-    case "fade-right": return { opacity: 0, x: -36, y: 0 };
-    case "scale-up":   return { opacity: 0, scale: 0.93, y: 0 };
-    case "clip-up":    return { clipPath: "inset(0 0 100% 0)", opacity: 1, y: 0 };
-    case "stagger-grid": return { opacity: 0, y: 32, scale: 0.96 };
-    default:           return { opacity: 0, y: 28, x: 0 };
+    case "fade-left":
+      return { opacity: 0, x: 20, y: 0 };
+    case "fade-right":
+      return { opacity: 0, x: -20, y: 0 };
+    case "scale-up":
+      return { opacity: 0, scale: 0.97, y: 12 };
+    case "clip-up":
+      return { clipPath: "inset(0 0 100% 0)", opacity: 1, y: 0 };
+    case "stagger-grid":
+      return { opacity: 0, y: 18, scale: 0.985 };
+    default:
+      return { opacity: 0, y: 16, x: 0 };
   }
 }
 
 function buildToVars(preset: RevealPreset): gsap.TweenVars {
   switch (preset) {
     case "fade-left":
-    case "fade-right": return { opacity: 1, x: 0 };
-    case "scale-up":   return { opacity: 1, scale: 1 };
-    case "clip-up":    return { clipPath: "inset(0 0 0% 0)" };
-    case "stagger-grid": return { opacity: 1, y: 0, scale: 1 };
-    default:           return { opacity: 1, y: 0 };
+    case "fade-right":
+      return { opacity: 1, x: 0 };
+    case "scale-up":
+      return { opacity: 1, scale: 1, y: 0 };
+    case "clip-up":
+      return { clipPath: "inset(0 0 0% 0)" };
+    case "stagger-grid":
+      return { opacity: 1, y: 0, scale: 1 };
+    default:
+      return { opacity: 1, y: 0 };
   }
 }

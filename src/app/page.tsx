@@ -1,6 +1,7 @@
 import { Navigation } from "@/components/Navigation";
 import { Hero } from "@/components/Hero";
 import { Audience } from "@/components/Audience";
+import { ProductShowcase } from "@/components/ProductShowcase";
 import { HowItWorks } from "@/components/HowItWorks";
 import { Features } from "@/components/Features";
 import { FeatureSpotlight } from "@/components/FeatureSpotlight";
@@ -23,7 +24,10 @@ export default function Home() {
         {/* Section 3 — Who this is for */}
         <Audience />
 
-        {/* Section 4 — How it works (4 steps + UI snippets) */}
+        {/* Section 4 — Interactive Live Product Workspace Preview */}
+        <ProductShowcase />
+
+        {/* Section 5 — How it works (4 steps + UI snippets) */}
         <HowItWorks />
 
         {/* Section 5 — Feature bento grid */}

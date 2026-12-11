@@ -1,0 +1,34 @@
+name: Career Page Auto-Discovery & Scrape
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      location:
+        description: "Optional target city or country (e.g. Lagos, Nigeria)"
+        required: false
+        default: ""
+
+jobs:
+  discover-and-scrape:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Hunt Deck Career Discovery Cron
+        env:
+          HUNTDECK_CAREER_CRON_URL: ${{ secrets.HUNTDECK_CAREER_CRON_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          INPUT_LOCATION: ${{ github.event.inputs.location }}
+        run: |
+          if [ -z "$HUNTDECK_CAREER_CRON_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "HUNTDECK_CAREER_CRON_URL or CRON_SECRET not set; skipping remote trigger."
+            exit 0
+          fi
+          PAYLOAD='{"includeDiscovery":true,"maxSites":4}'
+          if [ -n "$INPUT_LOCATION" ]; then
+            PAYLOAD="{\"location\":\"$INPUT_LOCATION\",\"includeDiscovery\":true,\"maxSites\":4}"
+          fi
+          curl --fail --silent --show-error -X POST "$HUNTDECK_CAREER_CRON_URL" \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            -H "Content-Type: application/json" \
+            -d "$PAYLOAD"

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useEffect } from "react";
+import { useRef, useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -13,6 +13,7 @@ import {
   type Variants,
 } from "framer-motion";
 import { Play } from "@phosphor-icons/react";
+import { cx } from "@/utils/cx";
 
 const wordRevealVariants: Variants = {
   hidden: { y: "110%", opacity: 0 },
@@ -28,6 +29,35 @@ const wordRevealVariants: Variants = {
 };
 
 const TRACK_SCROLL_SPEED = 60;
+
+const MOBILE_HERO_CARDS = [
+  {
+    key: "mobile-hero-main",
+    src: "/assets/hero3.jpeg",
+    alt: "Professional using Hunt Deck to land their next job",
+  },
+  {
+    key: "mobile-hero-1",
+    src: "/assets/hero-related1.jpeg",
+    alt: "Candidate reviewing matched opportunities",
+  },
+  {
+    key: "mobile-hero-2",
+    src: "/assets/hero-related2.jpeg",
+    alt: "Career growth with tailored applications",
+  },
+  {
+    key: "mobile-hero-3",
+    src: "/assets/hero-related3.png",
+    alt: "Team interview and offer stage",
+  },
+];
+
+const REVIEW_AVATARS = [
+  "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=80",
+  "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80",
+  "https://images.unsplash.com/photo-1517841905240-472988babdf9?w=100&auto=format&fit=crop&q=80",
+];
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Side cards follow the clamped card width plus a viewport-relative gap.
@@ -129,6 +159,160 @@ function HeroSideCard({
   );
 }
 
+function MobileHero() {
+  const carouselRef = useRef<HTMLDivElement>(null);
+  const [activeCard, setActiveCard] = useState(0);
+
+  const handleCarouselScroll = () => {
+    const el = carouselRef.current;
+    if (!el) return;
+    const cards = Array.from(el.children) as HTMLElement[];
+    if (cards.length === 0) return;
+    const center = el.scrollLeft + el.clientWidth / 2;
+    let closestIdx = 0;
+    let closestDist = Infinity;
+    cards.forEach((card, idx) => {
+      const cardCenter = card.offsetLeft + card.offsetWidth / 2;
+      const dist = Math.abs(center - cardCenter);
+      if (dist < closestDist) {
+        closestDist = dist;
+        closestIdx = idx;
+      }
+    });
+    setActiveCard(closestIdx);
+  };
+
+  const scrollToCard = (idx: number) => {
+    const el = carouselRef.current;
+    if (!el) return;
+    const target = el.children[idx] as HTMLElement | undefined;
+    if (!target) return;
+    el.scrollTo({
+      left: target.offsetLeft - (el.clientWidth - target.offsetWidth) / 2,
+      behavior: "smooth",
+    });
+    setActiveCard(idx);
+  };
+
+  return (
+    <section
+      aria-label="Hero"
+      className="md:hidden bg-white pt-24 pb-10 border-b border-[#E5E1D8]/60 overflow-x-clip"
+    >
+      <div className="px-4 flex flex-col items-center text-center">
+        <h1
+          className="font-bold text-[clamp(2.15rem,9vw,2.75rem)] leading-[1.06] tracking-[-0.025em] text-[#16213A] max-w-sm"
+          style={{ textWrap: "balance" }}
+        >
+          Land interviews,{" "}
+          <span className="font-serif italic font-normal text-[#2D5F8A] block mt-0.5">
+            not rejection emails.
+          </span>
+        </h1>
+
+        <p className="mt-4 text-[15px] leading-relaxed text-[#5B6478] max-w-md">
+          Hunt Deck matches you to jobs that fit, then builds everything you need to apply —
+          tailored resume, cover letter, and interview prep — in minutes.
+        </p>
+
+        <div className="mt-6 flex flex-col w-full max-w-xs gap-2.5">
+          <Link
+            href="/signup"
+            className="min-h-12 px-6 flex items-center justify-center rounded-full bg-[#16213A] text-white text-sm font-semibold hover:bg-[#0D1527] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2D5F8A] focus-visible:ring-offset-2 transition-[transform,background-color] duration-150 shadow-md"
+          >
+            Start for free
+          </Link>
+
+          <Link
+            href="#how-it-works"
+            className="min-h-12 px-5 flex items-center justify-center gap-2 rounded-full bg-[#FAF7F0] border border-[#E5E1D8] text-[#16213A] text-sm font-medium active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2D5F8A] focus-visible:ring-offset-2 transition-[transform,background-color] duration-150"
+          >
+            <span className="w-5 h-5 rounded-full bg-white flex items-center justify-center shadow-xs border border-[#E5E1D8] shrink-0">
+              <Play size={9} weight="fill" className="text-[#16213A] translate-x-[0.5px]" />
+            </span>
+            See how it works
+          </Link>
+        </div>
+
+        <div className="mt-5 flex items-center justify-center gap-2.5">
+          <div className="flex -space-x-2">
+            {REVIEW_AVATARS.map((src, idx) => (
+              <div
+                key={src}
+                className="w-7 h-7 rounded-full border-2 border-white overflow-hidden relative shrink-0 shadow-xs"
+              >
+                <img
+                  src={src}
+                  alt={`User avatar ${idx + 1}`}
+                  className="w-full h-full object-cover"
+                />
+              </div>
+            ))}
+          </div>
+          <span className="font-serif italic font-normal text-base text-[#5B6478]">
+            Loved by 2,000+ job seekers
+          </span>
+        </div>
+      </div>
+
+      {/* Touch-native horizontal snap-scroll showcase (zero scroll hijacking or text collision) */}
+      <div className="mt-7">
+        <div
+          ref={carouselRef}
+          onScroll={handleCarouselScroll}
+          aria-label="Hunt Deck hero showcase"
+          className="flex gap-3.5 overflow-x-auto snap-x snap-mandatory px-4 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          {MOBILE_HERO_CARDS.map((card, idx) => (
+            <div
+              key={card.key}
+              className="relative w-[80vw] max-w-[320px] shrink-0 snap-center pb-2 pl-2"
+            >
+              <div
+                aria-hidden="true"
+                className="absolute left-0 bottom-0 right-2 top-2 rounded-2xl bg-[#FAF7F0] border border-[#E5E1D8] shadow-xs pointer-events-none"
+              />
+              <div className="relative z-10 aspect-[16/10] w-full rounded-2xl overflow-hidden border border-[#E5E1D8] shadow-md bg-[#FAF7F0]">
+                <Image
+                  src={card.src}
+                  alt={card.alt}
+                  fill
+                  priority={idx === 0}
+                  sizes="(max-width: 767px) 82vw, 320px"
+                  className="object-cover object-center"
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-2 flex items-center justify-center gap-1" role="group" aria-label="Hero showcase slides">
+          {MOBILE_HERO_CARDS.map((card, idx) => {
+            const isActive = activeCard === idx;
+            return (
+              <button
+                key={card.key}
+                type="button"
+                aria-pressed={isActive}
+                aria-label={`View hero image ${idx + 1}`}
+                onClick={() => scrollToCard(idx)}
+                className="flex min-h-11 min-w-11 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2D5F8A]"
+              >
+                <span
+                  className={cx(
+                    "block h-1.5 rounded-full transition-all duration-200",
+                    isActive ? "w-5 bg-[#16213A]" : "w-1.5 bg-[#E5E1D8]"
+                  )}
+                />
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function Hero() {
   const sectionRef = useRef<HTMLDivElement>(null);
   const shouldReduceMotion = useReducedMotion();
@@ -141,7 +325,10 @@ export function Hero() {
   const trackProgress = shouldReduceMotion ? rawTrackProgress : smoothTrackProgress;
 
   useEffect(() => {
+    const mq = window.matchMedia("(min-width: 768px)");
+
     const handleScroll = () => {
+      if (!mq.matches) return;
       const el = sectionRef.current;
       if (!el) return;
 
@@ -230,8 +417,10 @@ export function Hero() {
   const sectionExitOpacity = useTransform(scrollYProgress, [0.85, 1.00], [1, 0.96]);
 
   return (
-    // 135vh runway: scroll wait cut by 60% for effortless browsing down the page
-    <div ref={sectionRef} style={{ height: "135vh" }}>
+    <>
+      <MobileHero />
+      {/* Desktop Sticky Scroll Runway (md+) — 135vh runway */}
+      <div ref={sectionRef} className="hidden md:block" style={{ height: "135vh" }}>
       {/* Sticky viewport — pinned while user scrolls through the hero runway */}
       <motion.div
         style={{ opacity: sectionExitOpacity }}
@@ -457,27 +646,18 @@ export function Hero() {
             className="mt-8 flex flex-col items-center gap-2 pointer-events-auto"
           >
             <div className="flex -space-x-2.5">
-              <div className="w-8 h-8 rounded-full border-2 border-white overflow-hidden relative shrink-0 shadow-xs">
-                <img
-                  src="https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=80"
-                  alt="User avatar 1"
-                  className="w-full h-full object-cover"
-                />
-              </div>
-              <div className="w-8 h-8 rounded-full border-2 border-white overflow-hidden relative shrink-0 shadow-xs">
-                <img
-                  src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80"
-                  alt="User avatar 2"
-                  className="w-full h-full object-cover"
-                />
-              </div>
-              <div className="w-8 h-8 rounded-full border-2 border-white overflow-hidden relative shrink-0 shadow-xs">
-                <img
-                  src="https://images.unsplash.com/photo-1517841905240-472988babdf9?w=100&auto=format&fit=crop&q=80"
-                  alt="User avatar 3"
-                  className="w-full h-full object-cover"
-                />
-              </div>
+              {REVIEW_AVATARS.map((src, idx) => (
+                <div
+                  key={src}
+                  className="w-8 h-8 rounded-full border-2 border-white overflow-hidden relative shrink-0 shadow-xs"
+                >
+                  <img
+                    src={src}
+                    alt={`User avatar ${idx + 1}`}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              ))}
             </div>
             <span className="font-serif italic font-normal text-lg sm:text-xl tracking-wide">
               Loved by 2,000+ job seekers
@@ -486,5 +666,6 @@ export function Hero() {
         </motion.div>
       </motion.div>
     </div>
+    </>
   );
 }

@@ -20,6 +20,7 @@ import {
   RiText,
   RiUserLine,
 } from "@remixicon/react";
+import { AgentThinking } from "@/components/application/agent-thinking/agent-thinking";
 import { cx } from "@/utils/cx";
 import { Button, ButtonLink } from "@/components/base/buttons/button";
 import { Chip, type ChipColor } from "@/components/base/badges/chip";
@@ -939,6 +940,14 @@ export function LinkedInStudioShell({
                     ))}
                   </div>
                 </div>
+
+                {isOptimizing && (
+                  <AgentThinking
+                    variant="infinity"
+                    tone="accent"
+                    label="Generating grounded LinkedIn narrative"
+                  />
+                )}
 
                 <div
                   className={cx(

@@ -1,6 +1,4 @@
-@import "tailwindcss";
-@import "../styles/theme.css";
-@import "../styles/typography.css";
+@import "../styles/globals.css";
 
 @theme inline {
   /* Backgrounds */

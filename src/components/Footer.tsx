@@ -7,7 +7,7 @@ const links = {
   Product: [
     { label: "How it works", href: "#how-it-works" },
     { label: "Features", href: "#features" },
-    { label: "Pricing", href: "#pricing" },
+    { label: "Workspace preview", href: "#product-preview" },
     { label: "FAQ", href: "#faq" },
   ],
   Company: [
@@ -31,44 +31,43 @@ export function Footer() {
   const footerRef = useGsapReveal<HTMLElement>({
     preset: "fade-up",
     single: true,
-    duration: 0.6,
-    start: "top 92%",
+    duration: 0.48,
+    start: "top 98%",
   });
 
   return (
-    <footer ref={footerRef} className="bg-[#0F1117] pt-20 pb-12 text-white border-t border-white/10">
-      <div className="max-w-[1100px] mx-auto px-6">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-8 mb-16">
+    <footer ref={footerRef} className="bg-[#0F1117] pt-14 pb-10 sm:pt-20 sm:pb-12 text-white border-t border-white/10">
+      <div className="max-w-[1140px] mx-auto px-4 sm:px-6">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 sm:gap-8 mb-10 sm:mb-14">
           <div>
             <Link
               href="/"
-              className="block text-[56px] sm:text-[80px] font-bold tracking-tight text-white leading-none hover:text-white/80 transition-colors"
+              className="block text-[clamp(2.25rem,11vw,4.5rem)] font-bold tracking-tight text-white leading-none hover:text-white/85 transition-colors"
             >
               HUNT DECK
             </Link>
-            <p className="text-[15px] text-white/60 mt-3 max-w-sm">
+            <p className="text-[15px] text-white/65 mt-3 max-w-sm">
               Smarter job matching, tailored application packs, and role-specific interview prep.
             </p>
           </div>
-          <div className="text-right">
-            <span className="text-[12px] font-mono text-white/40 block">VERSION 2.0</span>
+          <div className="text-left md:text-right">
+            <span className="text-[12px] font-mono text-white/45 block">VERSION 2.0</span>
             <span className="text-[13px] font-serif italic text-white/80">From search to offer</span>
           </div>
         </div>
 
-        {/* Link columns */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-10 mb-16 border-t border-white/10 pt-12">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-8 sm:gap-10 mb-10 sm:mb-14 border-t border-white/10 pt-10 sm:pt-12">
           {Object.entries(links).map(([category, items]) => (
             <div key={category}>
-              <p className="text-[11px] font-bold uppercase tracking-[0.1em] text-white/40 mb-4">
+              <p className="text-[11px] font-bold uppercase tracking-[0.1em] text-white/45 mb-3">
                 {category}
               </p>
-              <ul className="space-y-3">
+              <ul className="space-y-1">
                 {items.map((item) => (
                   <li key={item.label}>
                     <Link
                       href={item.href}
-                      className="text-[14px] text-white/60 hover:text-white transition-colors font-medium"
+                      className="inline-flex min-h-10 items-center text-[14px] text-white/65 hover:text-white transition-colors font-medium"
                     >
                       {item.label}
                     </Link>
@@ -79,16 +78,15 @@ export function Footer() {
           ))}
         </div>
 
-        {/* Bottom row */}
-        <div className="border-t border-white/10 pt-8 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <p className="text-[13px] text-white/40">
+        <div className="border-t border-white/10 pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left">
+          <p className="text-[13px] text-white/45">
             &copy; {new Date().getFullYear()} Hunt Deck. All rights reserved.
           </p>
           <div className="flex items-center gap-6">
-            <Link href="/privacy" className="text-[13px] text-white/40 hover:text-white transition-colors">
+            <Link href="/privacy" className="inline-flex min-h-10 items-center text-[13px] text-white/45 hover:text-white transition-colors">
               Privacy Policy
             </Link>
-            <Link href="/terms" className="text-[13px] text-white/40 hover:text-white transition-colors">
+            <Link href="/terms" className="inline-flex min-h-10 items-center text-[13px] text-white/45 hover:text-white transition-colors">
               Terms of Service
             </Link>
           </div>

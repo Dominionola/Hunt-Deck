@@ -41,9 +41,10 @@ export function Navigation() {
   }, [menuOpen]);
 
   const navLinks = [
+    { label: "Live roles", href: "#live-roles" },
+    { label: "Workspace", href: "#product-preview" },
     { label: "How it works", href: "#how-it-works" },
     { label: "Features", href: "#features" },
-    { label: "Pricing", href: "#pricing" },
     { label: "FAQ", href: "#faq" },
   ];
 
@@ -55,7 +56,7 @@ export function Navigation() {
           : "bg-white/85 backdrop-blur-md border-b border-[#E5E1D8]/60 shadow-none"
       }`}
     >
-      <div className="max-w-[1100px] mx-auto px-6 h-[68px] flex items-center justify-between">
+      <div className="max-w-[1100px] mx-auto px-4 sm:px-6 h-[68px] flex items-center justify-between">
         {/* Left: Wordmark */}
         <Link
           href="/"
@@ -121,40 +122,48 @@ export function Navigation() {
       {/* Mobile menu dropdown */}
       <AnimatePresence>
         {menuOpen && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: "auto" }}
-            exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: shouldReduceMotion ? 0 : 0.25, ease: "easeOut" }}
-            className="md:hidden overflow-hidden bg-white border-b border-[#E5E1D8] px-6 py-5 flex flex-col gap-4 shadow-xl"
-          >
-            {navLinks.map((link) => (
-              <Link
-                key={link.label}
-                href={link.href}
-                className="flex min-h-11 items-center text-body-medium text-text-primary hover:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
-                onClick={() => setMenuOpen(false)}
-              >
-                {link.label}
-              </Link>
-            ))}
-            <div className="pt-2 border-t border-[#E5E1D8] flex flex-col gap-3">
-              <Link
-                href="/login"
-                className="flex min-h-11 items-center text-body-medium text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
-                onClick={() => setMenuOpen(false)}
-              >
-                Sign in
-              </Link>
-              <Link
-                href="/signup"
-                className="min-h-11 flex items-center justify-center rounded-full bg-accent-900 text-text-white text-body-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring focus-visible:ring-offset-2"
-                onClick={() => setMenuOpen(false)}
-              >
-                Get started
-              </Link>
-            </div>
-          </motion.div>
+          <>
+            <button
+              type="button"
+              aria-label="Close navigation menu"
+              onClick={() => setMenuOpen(false)}
+              className="md:hidden fixed inset-0 top-[68px] z-40 bg-[#16213A]/20 backdrop-blur-[2px]"
+            />
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: shouldReduceMotion ? 0 : 0.25, ease: "easeOut" }}
+              className="md:hidden relative z-50 max-h-[calc(100dvh-68px)] overflow-y-auto bg-white/95 backdrop-blur-xl border-b border-[#E5E1D8] px-4 sm:px-6 py-4 flex flex-col gap-1.5 shadow-xl"
+            >
+              {navLinks.map((link) => (
+                <Link
+                  key={link.label}
+                  href={link.href}
+                  className="flex min-h-11 items-center rounded-xl px-2 text-body-medium text-text-primary hover:bg-[#FAF7F0] hover:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                  onClick={() => setMenuOpen(false)}
+                >
+                  {link.label}
+                </Link>
+              ))}
+              <div className="mt-2 pt-3 border-t border-[#E5E1D8] flex flex-col gap-2.5">
+                <Link
+                  href="/login"
+                  className="flex min-h-11 items-center justify-center rounded-full border border-[#E5E1D8] bg-[#FAF7F0] text-body-medium text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                  onClick={() => setMenuOpen(false)}
+                >
+                  Sign in
+                </Link>
+                <Link
+                  href="/signup"
+                  className="min-h-11 flex items-center justify-center rounded-full bg-accent-900 text-text-white text-body-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring focus-visible:ring-offset-2"
+                  onClick={() => setMenuOpen(false)}
+                >
+                  Get started
+                </Link>
+              </div>
+            </motion.div>
+          </>
         )}
       </AnimatePresence>
     </header>

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getAuthenticatedUser } from "@/services/auth/serverAuth";
 import { searchJSearchJobs } from "@/services/jobs/adapters/jsearchAdapter";
+import { persistScrapedJobsBestEffort } from "@/services/jobs/persistScrapedBatch";
 import { extractTechStack } from "@/services/jobs/techStackExtractor";
 import { getOrSetCached } from "@/lib/cache";
 
@@ -53,7 +54,9 @@ export async function GET(request: Request) {
       1800,
       async () => {
         const raw = await searchJSearchJobs(queryTerm, 1);
-        return raw.slice(0, parsed.data.limit).map((job) => ({
+        const sliced = raw.slice(0, parsed.data.limit);
+        await persistScrapedJobsBestEffort(sliced);
+        return sliced.map((job) => ({
           ...job,
           postedAt: (job.postedAt ?? new Date()).toISOString(),
           techStack: extractTechStack(job.title, job.description),

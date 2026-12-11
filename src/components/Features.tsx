@@ -1,79 +1,140 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
+import gsap from "gsap";
+import { useInView, useReducedMotion } from "framer-motion";
 import {
   FileText,
   Sparkle,
   Check,
-  CaretRight,
   Briefcase,
   Target,
 } from "@phosphor-icons/react";
+import {
+  RiChatCheckLine,
+  RiGitBranchLine,
+  RiKanbanView,
+  RiSparklingLine,
+  RiTimeLine,
+} from "@remixicon/react";
+import { AgentThinking } from "@/components/application/agent-thinking/agent-thinking";
+import { Chip } from "@/components/base/badges/chip";
+import { Meter } from "@/components/base/meter/meter";
+import { CompatibilityRating } from "@/components/application/compatibility-rating/compatibility-rating";
 import { useGsapReveal } from "@/hooks/useGsapReveal";
+import { cx } from "@/utils/cx";
 
 /* ─────────────────────────────────────────────────────────────────────────────
-   CARD 1 UI: Layered Floating Document Cards (Matching "Spaces" inspo)
+   CARD 1 UI: Clean Stacked Master Profile + Tailor Studio Scorecard (no clipping)
    ───────────────────────────────────────────────────────────────────────────── */
 function ResumeTailorVisual() {
+  const shouldReduceMotion = useReducedMotion();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const inView = useInView(rootRef, { amount: 0.35 });
+  const [matchPct, setMatchPct] = useState(96);
+
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el || shouldReduceMotion || !inView) return;
+
+    const proxy = { pct: 74 };
+    const ctx = gsap.context(() => {
+      const tl = gsap.timeline({ repeat: -1, repeatDelay: 2.2 });
+      tl.call(() => {
+        proxy.pct = 74;
+        setMatchPct(74);
+      })
+        .fromTo(
+          ".feat-back-card",
+          { y: 6, opacity: 0.75 },
+          { y: 0, opacity: 1, duration: 0.5, ease: "power2.out" }
+        )
+        .fromTo(
+          ".feat-front-card",
+          { y: 8 },
+          { y: 0, duration: 0.5, ease: "power3.out" },
+          "<0.08"
+        )
+        .to(
+          proxy,
+          {
+            pct: 96,
+            duration: 1.0,
+            ease: "power2.out",
+            onUpdate: () => setMatchPct(Math.round(proxy.pct)),
+          },
+          "<0.1"
+        )
+        .to({}, { duration: 2.2 });
+    }, el);
+
+    return () => ctx.revert();
+  }, [shouldReduceMotion, inView]);
+
+  const effectivePct = shouldReduceMotion ? 96 : matchPct;
+
   return (
-    <div className="relative w-full h-[280px] flex items-end justify-center select-none">
-      {/* Back Card: Original Resume */}
-      <div className="absolute left-2 sm:left-4 bottom-3 w-[72%] sm:w-[70%] rounded-2xl bg-white/90 backdrop-blur-xs border border-white/70 p-3.5 shadow-md space-y-2 transform -translate-y-2">
-        <div className="flex items-center justify-between pb-1.5 border-b border-black/[0.05]">
+    <div ref={rootRef} className="w-full flex flex-col justify-end select-none">
+      {/* Upper Peek Card: Master Profile */}
+      <div className="feat-back-card w-[92%] mx-auto -mb-3 rounded-t-2xl bg-background-secondary-default border border-border-button-default p-3.5 pb-5 shadow-sm">
+        <div className="flex items-center justify-between gap-2 pb-2 border-b border-separator-border">
           <div className="flex items-center gap-1.5 min-w-0">
-            <div className="w-5 h-5 rounded-md bg-[#FAF7F0] border border-[#E5E1D8] flex items-center justify-center text-[10px] text-[#5B6478]">
+            <div className="w-5 h-5 rounded-md bg-background-primary-default border border-border-button-default flex items-center justify-center text-text-secondary shrink-0">
               <FileText size={11} weight="fill" />
             </div>
-            <span className="text-[11px] font-bold text-[#16213A] truncate">
-              alex_resume.pdf
+            <span className="text-[11px] font-bold text-text-primary truncate">
+              Master Profile · Parsed
             </span>
           </div>
-          <span className="text-[9px] font-medium text-[#5B6478] bg-black/[0.04] px-1.5 py-0.5 rounded">
-            Original
-          </span>
+          <Chip variant="caption" color="soft">
+            18 skills
+          </Chip>
         </div>
-
-        <div className="space-y-1 text-[9.5px] text-[#5B6478]">
-          <p className="font-semibold text-[#16213A] text-[10px]">Product Designer</p>
-          <p className="truncate text-black/60">Led sprint planning &amp; UI delivery</p>
-          <div className="flex flex-wrap gap-1 pt-1 opacity-70">
-            <span className="px-1.5 py-0.5 rounded bg-black/[0.04] text-[8.5px]">UI Design</span>
-            <span className="px-1.5 py-0.5 rounded bg-black/[0.04] text-[8.5px]">Figma</span>
-            <span className="px-1.5 py-0.5 rounded bg-black/[0.04] text-[8.5px]">User Research</span>
-          </div>
+        <div className="flex flex-wrap gap-1.5 pt-2">
+          {["TypeScript", "React", "Distributed Systems"].map((tag) => (
+            <span
+              key={tag}
+              className="px-2 py-0.5 rounded-md bg-background-primary-default border border-border-button-default text-[10.5px] font-medium text-text-primary"
+            >
+              {tag}
+            </span>
+          ))}
         </div>
       </div>
 
-      {/* Front Card: Stripe Tailored ATS Scorecard (Layered on top to the right) */}
-      <div className="absolute right-2 sm:right-3 bottom-0 w-[76%] sm:w-[74%] rounded-2xl bg-white border border-white/90 p-4 shadow-xl shadow-[#16213A]/10 z-10 space-y-2.5">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5">
-            <div className="w-5 h-5 rounded-md bg-[#635BFF] text-white flex items-center justify-center text-[10px] font-bold shadow-xs">
-              S
+      {/* Foreground Full-Width Card: Tailor Studio ATS Scorecard */}
+      <div className="feat-front-card relative w-full rounded-2xl bg-background-primary-default border border-border-button-default p-4 shadow-xl shadow-[#16213A]/10 z-10 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-5 h-5 rounded-md bg-[#16213A] text-white flex items-center justify-center text-[9px] font-bold shrink-0">
+              ST
             </div>
-            <span className="text-[11.5px] font-bold text-[#16213A]">Stripe Fit</span>
-          </div>
-          <span className="text-[9.5px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200/70 flex items-center gap-1">
-            <Sparkle size={10} weight="fill" />
-            98 / 100 ATS
-          </span>
-        </div>
-
-        <div className="space-y-1.5 pt-0.5">
-          <div className="flex items-center justify-between text-[10px]">
-            <span className="text-[#5B6478] font-medium">JD Keyword Match</span>
-            <span className="font-bold text-[#16213A]">98%</span>
-          </div>
-          <div className="w-full h-1.5 rounded-full bg-[#FAF7F0] overflow-hidden">
-            <div className="h-full w-[98%] rounded-full bg-[#2D5F8A]" />
-          </div>
-
-          <div className="flex items-center justify-between text-[10px] pt-1 border-t border-[#E5E1D8]/60">
-            <span className="text-[#5B6478] font-medium">Impact Quantifiers</span>
-            <span className="text-emerald-700 font-bold text-[9.5px] flex items-center gap-0.5">
-              <Check size={10} weight="bold" /> 14 Tailored
+            <span className="text-[11.5px] font-bold text-text-primary truncate">
+              Tailor Studio
             </span>
           </div>
+          <Chip variant="caption" color={effectivePct >= 95 ? "lime" : "blue"}>
+            ATS {effectivePct} / 100
+          </Chip>
+        </div>
+
+        <Meter
+          label="JD Keyword Match"
+          value={effectivePct}
+          valueLabel={`${effectivePct}%`}
+          tone="success"
+          size="sm"
+        />
+
+        <div className="flex items-center justify-between gap-2 text-[11px] pt-1.5 border-t border-separator-border">
+          <span className="text-text-secondary font-medium inline-flex items-center gap-1 truncate">
+            <RiGitBranchLine className="size-3 text-[#2D5F8A] shrink-0" aria-hidden="true" />
+            3-Pass Bullet Diff
+          </span>
+          <span className="text-emerald-700 font-bold text-[10.5px] flex items-center gap-0.5 shrink-0">
+            <Check size={10} weight="bold" /> Clean Export
+          </span>
         </div>
       </div>
     </div>
@@ -81,66 +142,108 @@ function ResumeTailorVisual() {
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────
-   CARD 2 UI: Angled Tilted Floating Cards (Matching "Folders & Tags" inspo)
+   CARD 2 UI: Stacked ATS Board Queue + Full-Width Similarity Card (zero overflow)
    ───────────────────────────────────────────────────────────────────────────── */
 function JobMatchVisual() {
+  const shouldReduceMotion = useReducedMotion();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const inView = useInView(rootRef, { amount: 0.35 });
+  const [fitScore, setFitScore] = useState(94);
+
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el || shouldReduceMotion || !inView) return;
+
+    const proxy = { score: 76 };
+    const ctx = gsap.context(() => {
+      const tl = gsap.timeline({ repeat: -1, repeatDelay: 2.4, delay: 0.3 });
+      tl.call(() => {
+        proxy.score = 76;
+        setFitScore(76);
+      })
+        .fromTo(
+          ".feat-match-row",
+          { opacity: 0.55, x: -5 },
+          { opacity: 1, x: 0, duration: 0.35, stagger: 0.1, ease: "power2.out" }
+        )
+        .to(
+          proxy,
+          {
+            score: 94,
+            duration: 0.9,
+            ease: "power2.out",
+            onUpdate: () => setFitScore(Math.round(proxy.score)),
+          },
+          "<0.05"
+        )
+        .to({}, { duration: 2.3 });
+    }, el);
+
+    return () => ctx.revert();
+  }, [shouldReduceMotion, inView]);
+
+  const effectiveFit = shouldReduceMotion ? 94 : fitScore;
+
   return (
-    <div className="relative w-full h-[280px] flex items-end justify-center select-none">
-      {/* Left Tilted Card: Matched Roles */}
-      <div className="absolute left-2 sm:left-3 bottom-2 w-[64%] sm:w-[62%] rounded-2xl bg-white border border-white/80 p-3.5 shadow-xl shadow-[#16213A]/10 transform -rotate-4 transition-transform duration-300 group-hover:-rotate-6 z-10">
-        <div className="flex items-center justify-between pb-2 border-b border-black/[0.04]">
-          <span className="text-[10.5px] font-bold text-[#16213A] flex items-center gap-1">
-            <Briefcase size={11} weight="bold" className="text-[#2D5F8A]" />
-            Matched Roles
+    <div ref={rootRef} className="w-full flex flex-col justify-end select-none">
+      {/* Upper Peek Card: Multi-Source Direct Feed */}
+      <div className="w-[92%] mx-auto -mb-3 rounded-t-2xl bg-background-secondary-default border border-border-button-default p-3.5 pb-5 shadow-sm space-y-1.5">
+        <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-separator-border">
+          <span className="text-[11px] font-bold text-text-primary flex items-center gap-1.5 truncate">
+            <Briefcase size={11} weight="bold" className="text-[#2D5F8A] shrink-0" />
+            Direct Sources
           </span>
+          <span className="text-[10.5px] font-semibold text-text-secondary shrink-0">Live ATS + Career</span>
         </div>
 
-        <div className="space-y-2 pt-2 text-[10px]">
-          <div className="flex items-center gap-1.5 text-[#16213A] font-medium">
-            <CaretRight size={9} weight="bold" className="text-[#5B6478] shrink-0" />
-            <span className="w-4 h-4 rounded bg-[#635BFF] text-white text-[8px] font-bold flex items-center justify-center shrink-0">
-              S
-            </span>
-            <span className="truncate">Stripe · Staff UX</span>
-          </div>
-
-          <div className="flex items-center gap-1.5 text-[#16213A] font-medium">
-            <CaretRight size={9} weight="bold" className="text-[#5B6478] shrink-0" />
-            <span className="w-4 h-4 rounded bg-[#16213A] text-white text-[8px] font-bold flex items-center justify-center shrink-0">
-              L
-            </span>
-            <span className="truncate">Linear · Lead PM</span>
-          </div>
-
-          <div className="flex items-center gap-1.5 text-[#16213A] font-medium">
-            <CaretRight size={9} weight="bold" className="text-[#5B6478] shrink-0" />
-            <span className="w-4 h-4 rounded bg-black text-white text-[8px] font-bold flex items-center justify-center shrink-0">
-              ▲
-            </span>
-            <span className="truncate">Vercel · Engineer</span>
-          </div>
+        <div className="space-y-1 text-[11px]">
+          {[
+            { code: "LN", label: "Linear · Ashby · 91%", tone: "bg-[#2D5F8A]" },
+            { code: "WR", label: "Walk Reach · Career · Abuja", tone: "bg-[#16213A]" },
+          ].map((item) => (
+            <div key={item.label} className="feat-match-row flex items-center gap-1.5 min-w-0 text-text-primary font-medium">
+              <span className={cx("w-4 h-4 rounded text-white text-[7px] font-bold flex items-center justify-center shrink-0", item.tone)}>
+                {item.code}
+              </span>
+              <span className="truncate">{item.label}</span>
+            </div>
+          ))}
         </div>
       </div>
 
-      {/* Right Tilted Card: Tags & Match Criteria (Overlapping in front) */}
-      <div className="absolute right-2 sm:right-3 bottom-6 w-[56%] sm:w-[54%] rounded-2xl bg-white/95 backdrop-blur-xs border border-white/80 p-3.5 shadow-2xl shadow-[#16213A]/15 transform rotate-6 transition-transform duration-300 group-hover:rotate-8 z-20">
-        <div className="pb-1.5 border-b border-black/[0.04]">
-          <span className="text-[10px] font-bold text-[#16213A] flex items-center gap-1">
-            <Target size={11} weight="bold" className="text-emerald-600" />
-            Direct Fit
-          </span>
+      {/* Foreground Full-Width Card: Top Ranked Role + Clean Meter */}
+      <div className="relative w-full rounded-2xl bg-background-primary-default border border-border-button-default p-4 shadow-xl shadow-[#16213A]/10 z-10 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-5 h-5 rounded-md bg-[#16213A] text-white text-[8px] font-bold flex items-center justify-center shrink-0">
+              ST
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-text-primary truncate leading-tight">
+                Stripe · Staff Product
+              </p>
+              <p className="text-[10.5px] text-text-secondary truncate">
+                GREENHOUSE · $185k–$215k
+              </p>
+            </div>
+          </div>
+          <Chip variant="caption" color="lime">
+            Direct ATS
+          </Chip>
         </div>
 
-        <div className="space-y-1.5 pt-2">
-          <div className="flex items-center justify-between text-[9.5px]">
-            <span className="font-semibold text-[#2D5F8A]"># 98% Match</span>
-          </div>
-          <div className="flex items-center justify-between text-[9.5px]">
-            <span className="font-medium text-[#5B6478]"># $180k - $210k</span>
-          </div>
-          <div className="flex items-center justify-between text-[9.5px]">
-            <span className="font-medium text-[#5B6478]"># Remote First</span>
-          </div>
+        <CompatibilityRating
+          score={effectiveFit}
+          label="Fit"
+          variant="compact"
+          size="sm"
+        />
+
+        <div className="flex items-center justify-between text-[11px] text-text-secondary pt-0.5">
+          <span className="inline-flex items-center gap-1 font-medium text-emerald-700">
+            <Target size={11} weight="bold" /> Strong match
+          </span>
+          <span>Remote</span>
         </div>
       </div>
     </div>
@@ -148,74 +251,89 @@ function JobMatchVisual() {
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────
-   CARD 3 UI: Structured Database Table Sheet (Matching "Collections" inspo)
+   CARD 3 UI: Aligned Pipeline & Loop Prep Sheet (zero clipping on mobile/desktop)
    ───────────────────────────────────────────────────────────────────────────── */
 function InterviewPrepVisual() {
+  const shouldReduceMotion = useReducedMotion();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const inView = useInView(rootRef, { amount: 0.35 });
+  const [activeIdx, setActiveIdx] = useState(0);
+
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el || shouldReduceMotion || !inView) return;
+
+    const ctx = gsap.context(() => {
+      const tl = gsap.timeline({ repeat: -1 });
+      tl.call(() => setActiveIdx(0))
+        .to({}, { duration: 1.5 })
+        .call(() => setActiveIdx(1))
+        .to({}, { duration: 1.5 })
+        .call(() => setActiveIdx(2))
+        .to({}, { duration: 1.5 });
+    }, el);
+
+    return () => ctx.revert();
+  }, [shouldReduceMotion, inView]);
+
+  const rows = [
+    {
+      title: "Stripe · STAR Behavioral Loop",
+      badge: "Interviewing",
+      tone: "lime" as const,
+      icon: <RiChatCheckLine className="size-3.5 shrink-0 text-[#2D5F8A]" aria-hidden="true" />,
+    },
+    {
+      title: "Linear · Follow-up Tomorrow",
+      badge: "Applied",
+      tone: "blue" as const,
+      icon: <RiTimeLine className="size-3.5 shrink-0 text-text-secondary" aria-hidden="true" />,
+    },
+    {
+      title: "LinkedIn Studio · 84 / 100",
+      badge: "Ready",
+      tone: "soft" as const,
+      icon: <RiSparklingLine className="size-3.5 shrink-0 text-emerald-700" aria-hidden="true" />,
+    },
+    {
+      title: "Vercel · 4-Axis Answer Critique",
+      badge: "Preview",
+      tone: "soft" as const,
+      icon: <Sparkle size={13} weight="fill" className="shrink-0 text-[#2D5F8A]" />,
+    },
+  ];
+
   return (
-    <div className="relative w-full h-[280px] flex items-end justify-center select-none">
-      <div className="w-[92%] rounded-t-2xl bg-white border-t border-x border-white/90 shadow-2xl shadow-[#16213A]/10 p-3.5 pb-2 space-y-2 transform translate-y-1">
-        {/* Table Header */}
-        <div className="flex items-center justify-between text-[9.5px] font-semibold text-[#5B6478] border-b border-[#E5E1D8]/70 pb-1.5 px-1">
-          <div className="flex items-center gap-2">
-            <span>#</span>
-            <span>Aa Question Prompt</span>
+    <div ref={rootRef} className="w-full flex flex-col justify-end select-none">
+      <div className="w-full rounded-2xl bg-background-primary-default border border-border-button-default shadow-xl shadow-[#16213A]/10 p-3.5 space-y-2">
+        <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-text-secondary border-b border-separator-border pb-2 px-1">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <RiKanbanView className="size-3.5 text-[#2D5F8A] shrink-0" aria-hidden="true" />
+            <span className="truncate">Pipeline CRM &amp; Prep</span>
           </div>
-          <span>Method / Tag</span>
+          <AgentThinking variant="spin" tone="accent" label="Synced" showTimer={false} shimmer={false} />
         </div>
 
-        {/* Category Pill */}
-        <div className="flex items-center gap-1.5 px-1 pt-0.5">
-          <span className="text-[9px] text-[#5B6478]">▾</span>
-          <span className="text-[9px] font-bold text-amber-800 bg-amber-100/80 px-2 py-0.5 rounded-md">
-            Stripe Loop Prep
-          </span>
-        </div>
-
-        {/* Rows */}
-        <div className="space-y-1 text-[9.5px]">
-          <div className="flex items-center justify-between p-1.5 rounded-lg hover:bg-[#FAF7F0] transition-colors">
-            <div className="flex items-center gap-2 min-w-0 pr-2">
-              <span className="text-[#5B6478] font-mono text-[9px] w-2">1</span>
-              <span className="text-[10px] text-amber-500">💡</span>
-              <span className="truncate text-[#16213A] font-medium">Prioritize roadmap under deadlines</span>
+        <div className="space-y-1 text-[11px]">
+          {rows.map((row, idx) => (
+            <div
+              key={row.title}
+              className={cx(
+                "flex items-center justify-between gap-2 p-1.5 rounded-lg transition-colors duration-200",
+                !shouldReduceMotion && activeIdx === idx
+                  ? "bg-background-secondary-default"
+                  : "bg-transparent"
+              )}
+            >
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                {row.icon}
+                <span className="truncate text-text-primary font-medium">{row.title}</span>
+              </div>
+              <Chip variant="caption" color={row.tone}>
+                {row.badge}
+              </Chip>
             </div>
-            <span className="text-[8.5px] font-bold text-[#2D5F8A] bg-[#2D5F8A]/10 px-1.5 py-0.5 rounded shrink-0">
-              STAR
-            </span>
-          </div>
-
-          <div className="flex items-center justify-between p-1.5 rounded-lg hover:bg-[#FAF7F0] transition-colors">
-            <div className="flex items-center gap-2 min-w-0 pr-2">
-              <span className="text-[#5B6478] font-mono text-[9px] w-2">2</span>
-              <span className="text-[10px] text-purple-500">⚡</span>
-              <span className="truncate text-[#16213A] font-medium">Architecture scalability trade-offs</span>
-            </div>
-            <span className="text-[8.5px] font-semibold text-[#5B6478] bg-black/[0.04] px-1.5 py-0.5 rounded shrink-0">
-              Technical
-            </span>
-          </div>
-
-          <div className="flex items-center justify-between p-1.5 rounded-lg hover:bg-[#FAF7F0] transition-colors">
-            <div className="flex items-center gap-2 min-w-0 pr-2">
-              <span className="text-[#5B6478] font-mono text-[9px] w-2">3</span>
-              <span className="text-[10px] text-emerald-500">🤝</span>
-              <span className="truncate text-[#16213A] font-medium">Cross-functional team alignment</span>
-            </div>
-            <span className="text-[8.5px] font-semibold text-[#5B6478] bg-black/[0.04] px-1.5 py-0.5 rounded shrink-0">
-              Behavioral
-            </span>
-          </div>
-
-          <div className="flex items-center justify-between p-1.5 rounded-lg hover:bg-[#FAF7F0] transition-colors">
-            <div className="flex items-center gap-2 min-w-0 pr-2">
-              <span className="text-[#5B6478] font-mono text-[9px] w-2">4</span>
-              <span className="text-[10px] text-blue-500">🎯</span>
-              <span className="truncate text-[#16213A] font-medium">Compensation &amp; offer negotiation</span>
-            </div>
-            <span className="text-[8.5px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded shrink-0">
-              Closing
-            </span>
-          </div>
+          ))}
         </div>
       </div>
     </div>
@@ -226,45 +344,35 @@ function InterviewPrepVisual() {
    MAIN FEATURES SECTION
    ───────────────────────────────────────────────────────────────────────────── */
 export function Features() {
+  const headerRef = useGsapReveal<HTMLDivElement>({
+    preset: "fade-up",
+    single: true,
+    duration: 0.52,
+    start: "top 90%",
+  });
   const gridRef = useGsapReveal<HTMLDivElement>({
     preset: "stagger-grid",
     staggerSelector: ".features-card",
-    staggerAmount: 0.1,
-    duration: 0.7,
-    start: "top 87%",
+    staggerAmount: 0.08,
+    duration: 0.56,
+    start: "top 88%",
   });
 
   return (
-    <section id="features" className="py-24 sm:py-32 bg-white border-b border-[#E5E1D8]/60 relative">
-      {/* Ambient background cloud elements matching inspo depth */}
-      <div
-        className="absolute -top-14 -right-20 md:-top-18 md:right-[-2%] lg:-top-24 lg:right-[2%] w-[380px] sm:w-[540px] md:w-[680px] lg:w-[820px] pointer-events-none select-none z-10"
-      >
+    <section id="features" className="py-14 sm:py-24 bg-white border-b border-[#E5E1D8]/60 relative overflow-hidden">
+      <div className="hidden sm:block absolute -top-16 -right-20 md:right-[-2%] w-[540px] md:w-[660px] pointer-events-none select-none z-0 opacity-75">
         <Image
           src="/assets/cloud-1.png"
           alt=""
           width={1082}
           height={542}
-          className="w-full h-auto object-contain opacity-85"
+          className="w-full h-auto object-contain"
         />
       </div>
 
-      {/* Secondary subtle cloud drift on lower left overlapping seamlessly into next section */}
-      <div
-        className="absolute -bottom-24 -left-16 sm:-bottom-32 sm:-left-20 md:-bottom-40 md:-left-12 lg:-bottom-48 lg:-left-8 w-[380px] sm:w-[540px] md:w-[680px] lg:w-[800px] pointer-events-none select-none z-10"
-      >
-        <Image
-          src="/assets/cloud-2.png"
-          alt=""
-          width={1235}
-          height={550}
-          className="w-full h-auto object-contain opacity-80"
-        />
-      </div>
-
-      <div className="max-w-[1140px] mx-auto px-6 relative z-20">
+      <div className="max-w-[1140px] mx-auto px-4 sm:px-6 relative z-10">
         {/* Section Header */}
-        <div className="text-center mb-16">
+        <div ref={headerRef} className="text-center mb-10 sm:mb-16">
           <span className="text-xs font-semibold uppercase tracking-[0.08em] text-[#2D5F8A] inline-block px-3 py-1 rounded-full bg-[#FAF7F0] border border-[#E5E1D8] mb-4">
             Core features
           </span>
@@ -279,28 +387,14 @@ export function Features() {
           </p>
         </div>
 
-        {/* 3-Card Grid */}
-        <div ref={gridRef} className="grid grid-cols-1 lg:grid-cols-3 gap-7 sm:gap-8">
-
+        {/* 3-Card Grid — flex-col min-h on mobile so text never clips or overflows */}
+        <div ref={gridRef} className="grid grid-cols-1 lg:grid-cols-3 gap-6 sm:gap-8">
           {/* CARD 1 — Pastel Periwinkle Blue */}
-          <div id="resume-tailor"
-            className="features-card group relative scroll-mt-28 h-[470px] sm:h-[490px] rounded-[32px] overflow-hidden border border-[#CADBF0] bg-gradient-to-b from-[#BED4F2] via-[#C9DEF6] to-[#D8E7F9] p-6 pt-8 flex flex-col justify-between shadow-xs hover:shadow-xl hover:shadow-[#16213A]/8 hover:-translate-y-1.5 transition-all duration-400"
+          <div
+            id="resume-tailor"
+            className="features-card group relative scroll-mt-24 min-h-[390px] sm:min-h-[450px] rounded-[28px] overflow-hidden border border-[#CADBF0] bg-gradient-to-b from-[#C4D8F3] via-[#D3E3F7] to-[#E3EEFA] p-5 pt-7 sm:p-6 sm:pt-8 flex flex-col justify-between gap-6 shadow-xs hover:shadow-lg hover:-translate-y-1 transition-[transform,box-shadow] duration-300 ease-out"
           >
-            {/* Seamless full-card cloud & color wash (no boundary lines) */}
-            <div className="absolute inset-0 pointer-events-none select-none z-0 overflow-hidden">
-              <div className="absolute -bottom-8 -left-12 w-[540px] h-[390px]">
-                <Image
-                  src="/assets/cloud-2.png"
-                  alt=""
-                  fill
-                  className="object-contain object-bottom-left opacity-80"
-                />
-              </div>
-              {/* Filter spread smoothly throughout entire card */}
-              <div className="absolute inset-0 bg-[#BED4F2]/30 mix-blend-color pointer-events-none" />
-            </div>
-
-            <div className="text-center z-10 px-2 relative">
+            <div className="text-center z-10 px-1 relative">
               <h3 className="text-2xl font-serif font-normal text-[#16213A] leading-tight tracking-tight">
                 Resume Tailor
               </h3>
@@ -315,24 +409,11 @@ export function Features() {
           </div>
 
           {/* CARD 2 — Sky Blue */}
-          <div id="role-matching"
-            className="features-card group relative scroll-mt-28 h-[470px] sm:h-[490px] rounded-[32px] overflow-hidden border border-[#BCE1F2] bg-gradient-to-b from-[#B4DCF5] via-[#C9E7F8] to-[#DEF1FC] p-6 pt-8 flex flex-col justify-between shadow-xs hover:shadow-xl hover:shadow-[#16213A]/8 hover:-translate-y-1.5 transition-all duration-400"
+          <div
+            id="role-matching"
+            className="features-card group relative scroll-mt-24 min-h-[390px] sm:min-h-[450px] rounded-[28px] overflow-hidden border border-[#BCE1F2] bg-gradient-to-b from-[#BCE0F6] via-[#CEEAF9] to-[#E2F3FC] p-5 pt-7 sm:p-6 sm:pt-8 flex flex-col justify-between gap-6 shadow-xs hover:shadow-lg hover:-translate-y-1 transition-[transform,box-shadow] duration-300 ease-out"
           >
-            {/* Seamless full-card cloud & color wash (no boundary lines) */}
-            <div className="absolute inset-0 pointer-events-none select-none z-0 overflow-hidden">
-              <div className="absolute -bottom-6 -right-10 w-[540px] h-[390px]">
-                <Image
-                  src="/assets/cloud-1.png"
-                  alt=""
-                  fill
-                  className="object-contain object-bottom-right opacity-85"
-                />
-              </div>
-              {/* Filter spread smoothly throughout entire card */}
-              <div className="absolute inset-0 bg-[#B4DCF5]/30 mix-blend-color pointer-events-none" />
-            </div>
-
-            <div className="text-center z-10 px-2 relative">
+            <div className="text-center z-10 px-1 relative">
               <h3 className="text-2xl font-serif font-normal text-[#16213A] leading-tight tracking-tight">
                 Role Matching
               </h3>
@@ -347,34 +428,11 @@ export function Features() {
           </div>
 
           {/* CARD 3 — Pastel Mint/Sage Green */}
-          <div id="interview-prep"
-            className="features-card group relative scroll-mt-28 h-[470px] sm:h-[490px] rounded-[32px] overflow-hidden border border-[#CDE5D4] bg-gradient-to-b from-[#CDECD6] via-[#D8F1DF] to-[#E5F7EB] p-6 pt-8 flex flex-col justify-between shadow-xs hover:shadow-xl hover:shadow-[#16213A]/8 hover:-translate-y-1.5 transition-all duration-400"
+          <div
+            id="interview-prep"
+            className="features-card group relative scroll-mt-24 min-h-[390px] sm:min-h-[450px] rounded-[28px] overflow-hidden border border-[#CDE5D4] bg-gradient-to-b from-[#D2EED9] via-[#DFF4E4] to-[#EBF9EF] p-5 pt-7 sm:p-6 sm:pt-8 flex flex-col justify-between gap-6 shadow-xs hover:shadow-lg hover:-translate-y-1 transition-[transform,box-shadow] duration-300 ease-out"
           >
-            {/* Seamless full-card cloud & color wash with prominent clouds rising above table */}
-            <div className="absolute inset-0 pointer-events-none select-none z-0 overflow-hidden">
-              {/* Main prominent cloud crest billowing high into view above table sheet */}
-              <div className="absolute top-12 -right-8 w-[540px] h-[380px]">
-                <Image
-                  src="/assets/cloud-1.png"
-                  alt=""
-                  fill
-                  className="object-contain object-top-right opacity-90"
-                />
-              </div>
-              {/* Secondary cloud puff on the left side to balance prominence */}
-              <div className="absolute top-24 -left-16 w-[380px] h-[280px]">
-                <Image
-                  src="/assets/cloud-2.png"
-                  alt=""
-                  fill
-                  className="object-contain object-left opacity-80"
-                />
-              </div>
-              {/* Filter spread smoothly throughout entire card */}
-              <div className="absolute inset-0 bg-[#CDECD6]/35 mix-blend-color pointer-events-none" />
-            </div>
-
-            <div className="text-center z-10 px-2 relative">
+            <div className="text-center z-10 px-1 relative">
               <h3 className="text-2xl font-serif font-normal text-[#16213A] leading-tight tracking-tight">
                 Interview Prep
               </h3>
@@ -387,7 +445,6 @@ export function Features() {
               <InterviewPrepVisual />
             </div>
           </div>
-
         </div>
       </div>
     </section>

@@ -3,9 +3,10 @@ import { Queue } from "bullmq";
 import { redisConnectionOptions } from "./resumeQueue";
 import { ingestionJobSchema, ingestionRequestSchema, type IngestionJob, type IngestionCounts } from "@/lib/validations/jobIngestion";
 import { freehireIngestionJobSchema, type FreehireIngestionJob } from "@/lib/validations/freehire";
+import { careerPageIngestionJobSchema, type CareerPageIngestionJob } from "@/lib/validations/careerPage";
 
 export const JOB_INGESTION_QUEUE = "job-ingestion-v1";
-export type AnyJobIngestionPayload = IngestionJob | FreehireIngestionJob;
+export type AnyJobIngestionPayload = IngestionJob | FreehireIngestionJob | CareerPageIngestionJob;
 
 let queue: Queue<AnyJobIngestionPayload, IngestionCounts> | undefined;
 export function getJobIngestionQueue() {
@@ -48,6 +49,43 @@ export async function enqueueFreehireIngestion(input: FreehireIngestionJob, now 
     keepLogs: 3,
     removeOnComplete: { age: 86400, count: 100 },
     removeOnFail: { age: 86400, count: 100 },
+  });
+}
+
+export async function enqueueCareerPageIngestion(input: CareerPageIngestionJob, now = Date.now()) {
+  const data = careerPageIngestionJobSchema.parse(input);
+  if (data.scheduleId) throw new Error("Scheduled career page jobs require a schedule slot.");
+  const jobId = createHash("sha256")
+    .update("career-page:")
+    .update(JSON.stringify({ url: data.url, maxJobs: data.maxJobs, followDetailPages: data.followDetailPages }))
+    .update(String(Math.floor(now / 600000)))
+    .digest("hex");
+  return getJobIngestionQueue().add("ingest-career-page", data, {
+    jobId,
+    attempts: 3,
+    backoff: { type: "exponential", delay: 30000 },
+    keepLogs: 3,
+    removeOnComplete: { age: 86400, count: 100 },
+    removeOnFail: { age: 86400, count: 100 },
+  });
+}
+
+export async function enqueueScheduledCareerPageIngestion(
+  input: CareerPageIngestionJob & { scheduleId: string },
+  dueAt: Date
+) {
+  const data = careerPageIngestionJobSchema.parse(input);
+  if (!data.scheduleId || !Number.isFinite(dueAt.getTime())) {
+    throw new Error("Invalid schedule slot.");
+  }
+  const jobId = scheduledIngestionJobId(data.scheduleId, dueAt);
+  return getJobIngestionQueue().add("ingest-career-page", data, {
+    jobId,
+    attempts: 3,
+    backoff: { type: "exponential", delay: 30000 },
+    keepLogs: 3,
+    removeOnComplete: { age: 604800, count: 1000 },
+    removeOnFail: { age: 604800, count: 1000 },
   });
 }
 

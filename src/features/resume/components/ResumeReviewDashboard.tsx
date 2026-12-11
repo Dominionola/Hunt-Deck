@@ -2,7 +2,9 @@
 
 import React, { useState } from "react";
 import { RiArrowLeftLine, RiBriefcaseLine } from "@remixicon/react";
+import { AgentThinking } from "@/components/application/agent-thinking/agent-thinking";
 import { ButtonLink } from "@/components/base/buttons/button";
+import { ProgressBar } from "@/components/base/progress/progress";
 import { ResumeDropzone } from "./ResumeDropzone";
 import { SkillTagCloud } from "./SkillTagCloud";
 import { resumeParsedDataSchema, type ResumeParsedData } from "@/lib/validations/resume";
@@ -129,14 +131,24 @@ export function ResumeReviewDashboard({
   // State 1: Loading Skeleton State
   if (isLoading) {
     return (
-      <div className="w-full max-w-5xl mx-auto space-y-6 animate-pulse">
-        <p role="status" className="text-body-regular text-text-secondary">Processing your resume: {processingProgress}%</p>
-        <div className="h-28 bg-[#FAF7F0] border border-[#E5E1D8] rounded-2xl" />
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div className="w-full max-w-5xl mx-auto space-y-6">
+        <div className="rounded-3xl border border-border-button-default bg-background-primary-default p-6 space-y-4">
+          <AgentThinking
+            variant="wave"
+            tone="accent"
+            label="Extracting career baseline & verifying skills"
+          />
+          <ProgressBar
+            label="Processing your resume"
+            value={processingProgress}
+            size="lg"
+          />
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 animate-pulse">
           <div className="h-64 bg-[#FAF7F0] border border-[#E5E1D8] rounded-2xl" />
           <div className="md:col-span-2 h-64 bg-[#FAF7F0] border border-[#E5E1D8] rounded-2xl" />
         </div>
-        <div className="h-80 bg-[#FAF7F0] border border-[#E5E1D8] rounded-2xl" />
+        <div className="h-64 bg-[#FAF7F0] border border-[#E5E1D8] rounded-2xl animate-pulse" />
       </div>
     );
   }
