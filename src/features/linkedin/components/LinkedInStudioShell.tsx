@@ -424,8 +424,8 @@ export function LinkedInStudioShell({
           <Skeleton className="mx-auto size-24" shape="circle" />
           <SkeletonText lines={6} />
         </div>
-        <div className="space-y-4">
-          <Skeleton className="h-8 w-64" />
+        <div className="space-y-4 min-w-0">
+          <Skeleton className="h-8 w-64 max-w-full" />
           <SkeletonText lines={5} />
         </div>
       </div>
@@ -586,7 +586,7 @@ export function LinkedInStudioShell({
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[270px_1fr]">
       {/* ── Left Fixed Navigation Rail (Resume Worded results.php pattern) ── */}
-      <aside className="space-y-5 rounded-3xl border border-separator-border bg-background-primary-default p-5 shadow-xs lg:sticky lg:top-6">
+      <aside className="min-w-0 space-y-5 rounded-3xl border border-separator-border bg-background-primary-default p-4 sm:p-5 shadow-xs lg:sticky lg:top-6">
         <div className="flex flex-col items-center gap-2 border-b border-separator-border pb-5 text-center">
           <p className="text-caption-1-semibold uppercase tracking-wider text-text-tertiary">
             LinkedIn Review

@@ -58,7 +58,7 @@ import {
 import { cx } from "@/utils/cx";
 import { z } from "zod";
 
-const panel = "rounded-3xl border border-border-button-default bg-background-primary-default p-5 sm:p-6";
+const panel = "min-w-0 w-full overflow-hidden rounded-3xl border border-border-button-default bg-background-primary-default p-4 sm:p-6";
 type FeedItem = DrawerJobItem & {
   companyLogo?: string | null;
   companySummary?: string | null;
@@ -966,7 +966,7 @@ export function JobFeed() {
             setQuery(search.trim());
           }}
         >
-          <div ref={searchBoxRef} className="relative">
+          <div ref={searchBoxRef} className="relative min-w-0">
             <SearchField
               label="Search roles or companies"
               placeholder="e.g. Frontend, Linear, AI"
@@ -1158,62 +1158,80 @@ export function JobFeed() {
           })}
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-separator-border pt-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-caption-1-semibold text-text-secondary">Work type:</span>
-            <SegmentedControl
-              aria-label="Filter by work arrangement"
-              selectedKeys={[effectiveArrangement]}
-              onSelectionChange={(keys) => {
-                const selected = [...keys][0] as ProfilePreferencesInput["remotePreference"] | undefined;
-                if (selected) {
-                  setPage(1);
-                  setRemoteOverride(selected);
-                }
-              }}
-            >
-              <SegmentedControlItem id="ANY" className="min-h-9">Any</SegmentedControlItem>
-              <SegmentedControlItem id="REMOTE_ONLY" className="min-h-9">Remote</SegmentedControlItem>
-              <SegmentedControlItem id="HYBRID" className="min-h-9">Hybrid</SegmentedControlItem>
-              <SegmentedControlItem id="ONSITE" className="min-h-9">On-site</SegmentedControlItem>
-            </SegmentedControl>
+        <div className="mt-4 flex flex-col gap-3 border-t border-separator-border pt-3 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
+          <div className="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-2">
+            <span className="text-caption-1-semibold text-text-secondary shrink-0">Work type:</span>
+            <div className="max-w-full overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <SegmentedControl
+                aria-label="Filter by work arrangement"
+                selectedKeys={[effectiveArrangement]}
+                className="w-full sm:w-auto"
+                onSelectionChange={(keys) => {
+                  const selected = [...keys][0] as ProfilePreferencesInput["remotePreference"] | undefined;
+                  if (selected) {
+                    setPage(1);
+                    setRemoteOverride(selected);
+                  }
+                }}
+              >
+                <SegmentedControlItem id="ANY" className="min-h-9 flex-1 sm:flex-initial">Any</SegmentedControlItem>
+                <SegmentedControlItem id="REMOTE_ONLY" className="min-h-9 flex-1 sm:flex-initial">Remote</SegmentedControlItem>
+                <SegmentedControlItem id="HYBRID" className="min-h-9 flex-1 sm:flex-initial">Hybrid</SegmentedControlItem>
+                <SegmentedControlItem id="ONSITE" className="min-h-9 flex-1 sm:flex-initial">On-site</SegmentedControlItem>
+              </SegmentedControl>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-caption-1-semibold text-text-secondary">Source:</span>
-            <SegmentedControl
-              aria-label="Filter by job source"
-              selectedKeys={[sourceFilter]}
-              onSelectionChange={(keys) => {
-                const selected = [...keys][0] as "all" | "ats" | "startup" | "remote" | undefined;
-                if (selected) {
-                  setPage(1);
-                  setSourceFilter(selected);
-                }
-              }}
-            >
-              <SegmentedControlItem id="all" className="min-h-9">All</SegmentedControlItem>
-              <SegmentedControlItem id="ats" className="min-h-9">Verified ATS</SegmentedControlItem>
-              <SegmentedControlItem id="startup" className="min-h-9">Startup Hiring</SegmentedControlItem>
-              <SegmentedControlItem id="remote" className="min-h-9">Remote Feeds</SegmentedControlItem>
-            </SegmentedControl>
+          <div className="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-2">
+            <span className="text-caption-1-semibold text-text-secondary shrink-0">Source:</span>
+            <div className="max-w-full overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <SegmentedControl
+                aria-label="Filter by job source"
+                selectedKeys={[sourceFilter]}
+                className="w-full sm:w-auto"
+                onSelectionChange={(keys) => {
+                  const selected = [...keys][0] as "all" | "ats" | "startup" | "remote" | undefined;
+                  if (selected) {
+                    setPage(1);
+                    setSourceFilter(selected);
+                  }
+                }}
+              >
+                <SegmentedControlItem id="all" className="min-h-9 flex-1 sm:flex-initial">All</SegmentedControlItem>
+                <SegmentedControlItem id="ats" className="min-h-9 flex-1 sm:flex-initial">
+                  <span className="sm:hidden">ATS</span>
+                  <span className="hidden sm:inline">Verified ATS</span>
+                </SegmentedControlItem>
+                <SegmentedControlItem id="startup" className="min-h-9 flex-1 sm:flex-initial">
+                  <span className="sm:hidden">Startups</span>
+                  <span className="hidden sm:inline">Startup Hiring</span>
+                </SegmentedControlItem>
+                <SegmentedControlItem id="remote" className="min-h-9 flex-1 sm:flex-initial">
+                  <span className="sm:hidden">Remote</span>
+                  <span className="hidden sm:inline">Remote Feeds</span>
+                </SegmentedControlItem>
+              </SegmentedControl>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-caption-1-semibold text-text-secondary">Sort:</span>
-            <SegmentedControl
-              aria-label="Sort jobs"
-              selectedKeys={[sortBy]}
-              onSelectionChange={(keys) => {
-                const selected = [...keys][0] as "recommended" | "recent" | undefined;
-                if (selected) {
-                  setSortBy(selected);
-                }
-              }}
-            >
-              <SegmentedControlItem id="recommended" className="min-h-9">Recommended</SegmentedControlItem>
-              <SegmentedControlItem id="recent" className="min-h-9">Most Recent</SegmentedControlItem>
-            </SegmentedControl>
+          <div className="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-2">
+            <span className="text-caption-1-semibold text-text-secondary shrink-0">Sort:</span>
+            <div className="max-w-full overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <SegmentedControl
+                aria-label="Sort jobs"
+                selectedKeys={[sortBy]}
+                className="w-full sm:w-auto"
+                onSelectionChange={(keys) => {
+                  const selected = [...keys][0] as "recommended" | "recent" | undefined;
+                  if (selected) {
+                    setSortBy(selected);
+                  }
+                }}
+              >
+                <SegmentedControlItem id="recommended" className="min-h-9 flex-1 sm:flex-initial">Recommended</SegmentedControlItem>
+                <SegmentedControlItem id="recent" className="min-h-9 flex-1 sm:flex-initial">Most Recent</SegmentedControlItem>
+              </SegmentedControl>
+            </div>
           </div>
 
           {prefsLoaded && (
@@ -1328,7 +1346,7 @@ export function JobFeed() {
               </div>
             </div>
           ) : (
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               {state.items.map((job) => {
                 const freshness = getJobFreshness(job.postedAt);
                 const crmStage =
@@ -1338,10 +1356,10 @@ export function JobFeed() {
                   );
                 return (
                   <article key={job.id} className={panel}>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-2">
+                    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                      <div className="flex min-w-0 flex-1 items-center gap-2">
                         <EmployerAvatar company={job.company} logo={job.companyLogo} />
-                        <p className="truncate text-body-2-regular text-text-secondary">
+                        <p className="min-w-0 truncate text-body-2-regular text-text-secondary">
                           {job.company} · {job.atsPlatform}
                         </p>
                       </div>
@@ -1403,17 +1421,17 @@ export function JobFeed() {
                         )}
                       </div>
                     </div>
-                    <h2 className="mt-2 break-words text-title-3-semibold">
+                    <h2 className="mt-2 min-w-0 break-words [overflow-wrap:anywhere] text-title-3-semibold">
                       <button
                         type="button"
                         onClick={() => setDetailJob(job)}
-                        className="text-start transition-colors hover:text-text-secondary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                        className="w-full break-words [overflow-wrap:anywhere] text-start transition-colors hover:text-text-secondary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
                       >
                         {job.title}
                       </button>
                     </h2>
                     {job.companySummary && (
-                      <p className="mt-1 line-clamp-2 text-body-2-regular text-text-secondary">
+                      <p className="mt-1 min-w-0 line-clamp-2 break-words [overflow-wrap:anywhere] text-body-2-regular text-text-secondary">
                         {job.companySummary}
                       </p>
                     )}
@@ -1439,7 +1457,7 @@ export function JobFeed() {
                         </button>
                       ))}
                     </div>
-                    <p className="mt-3 text-body-regular text-text-secondary">
+                    <p className="mt-3 min-w-0 break-words [overflow-wrap:anywhere] text-body-regular text-text-secondary">
                       {job.location || "Location not listed"} ·{" "}
                       {
                         {

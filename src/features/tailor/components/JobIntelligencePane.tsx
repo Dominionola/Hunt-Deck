@@ -54,7 +54,7 @@ export function JobIntelligencePane({
       : Object.values(TARGET_JOBS_CATALOG);
 
   return (
-    <aside className="w-full lg:w-[45%] xl:w-[42%] flex flex-col gap-4 bg-white border border-[#E5E1D8] rounded-2xl p-5 sm:p-6 shadow-2xs overflow-y-auto">
+    <aside className="w-full min-w-0 lg:w-[45%] xl:w-[42%] flex flex-col gap-4 bg-white border border-[#E5E1D8] rounded-2xl p-4 sm:p-6 shadow-2xs overflow-y-auto">
       {/* Target Job Quick Selector */}
       <div className="relative">
         <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E5E1D8]">
@@ -78,7 +78,7 @@ export function JobIntelligencePane({
             </Button>
 
             {isSelectorOpen && (
-              <div className="absolute right-0 top-full mt-1.5 max-h-80 w-72 overflow-y-auto bg-white border border-[#E5E1D8] rounded-xl shadow-lg z-30 py-1.5">
+              <div className="absolute right-0 top-full mt-1.5 max-h-80 w-[min(18rem,calc(100vw-3rem))] overflow-y-auto bg-white border border-[#E5E1D8] rounded-xl shadow-lg z-30 py-1.5">
                 <div className="px-3 py-1 text-[10px] font-bold text-[#5B6478] uppercase tracking-wider">
                   Select Opportunity
                 </div>
@@ -162,17 +162,19 @@ export function JobIntelligencePane({
         selectedKey={activeTab}
         onSelectionChange={(key) => setActiveTab(key as "decomposition" | "intelligence" | "contacts")}
       >
-        <TabList aria-label="Target job details">
-          <Tab id="decomposition" className="min-h-11">
-            JD Decomposition &amp; Keywords
-          </Tab>
-          <Tab id="intelligence" className="min-h-11">
-            Company Context Brief
-          </Tab>
-          <Tab id="contacts" className="min-h-11">
-            Key Contacts &amp; Outreach
-          </Tab>
-        </TabList>
+        <div className="max-w-full overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <TabList aria-label="Target job details" className="w-max sm:w-auto">
+            <Tab id="decomposition" className="min-h-11 shrink-0">
+              JD Decomposition &amp; Keywords
+            </Tab>
+            <Tab id="intelligence" className="min-h-11 shrink-0">
+              Company Context Brief
+            </Tab>
+            <Tab id="contacts" className="min-h-11 shrink-0">
+              Key Contacts &amp; Outreach
+            </Tab>
+          </TabList>
+        </div>
 
         {/* Tab 1: JD Decomposition & Gap Cloud */}
         <TabPanel id="decomposition">

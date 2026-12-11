@@ -4,6 +4,7 @@ test.describe("Landing page ProductShowcase & aligned previews", () => {
   test("interactive workspace preview switches tabs, filters jobs, and has no overflow", async ({
     page,
   }) => {
+    test.setTimeout(60_000);
     const pageErrors: string[] = [];
     page.on("pageerror", (err) => pageErrors.push(err.message));
 

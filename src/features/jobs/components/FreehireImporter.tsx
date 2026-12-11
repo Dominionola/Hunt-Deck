@@ -179,22 +179,24 @@ export function FreehireImporter() {
             </SegmentedControl>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
             <span className="text-caption-1-semibold text-text-secondary">Source:</span>
-            <SegmentedControl
-              aria-label="Freehire ATS source filter"
-              selectedKeys={[sourceFilter]}
-              onSelectionChange={(keys) => {
-                const selected = [...keys][0] as FreehireSourceFilter | undefined;
-                if (selected) setSourceFilter(selected);
-              }}
-            >
-              <SegmentedControlItem id="ALL" className="min-h-9">All</SegmentedControlItem>
-              <SegmentedControlItem id="ATS_ONLY" className="min-h-9">ATS only</SegmentedControlItem>
-              <SegmentedControlItem id="WORKDAY" className="min-h-9">Workday</SegmentedControlItem>
-              <SegmentedControlItem id="ASHBY" className="min-h-9">Ashby</SegmentedControlItem>
-              <SegmentedControlItem id="GREENHOUSE" className="min-h-9">Greenhouse</SegmentedControlItem>
-            </SegmentedControl>
+            <div className="max-w-full overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <SegmentedControl
+                aria-label="Freehire ATS source filter"
+                selectedKeys={[sourceFilter]}
+                onSelectionChange={(keys) => {
+                  const selected = [...keys][0] as FreehireSourceFilter | undefined;
+                  if (selected) setSourceFilter(selected);
+                }}
+              >
+                <SegmentedControlItem id="ALL" className="min-h-9">All</SegmentedControlItem>
+                <SegmentedControlItem id="ATS_ONLY" className="min-h-9">ATS only</SegmentedControlItem>
+                <SegmentedControlItem id="WORKDAY" className="min-h-9">Workday</SegmentedControlItem>
+                <SegmentedControlItem id="ASHBY" className="min-h-9">Ashby</SegmentedControlItem>
+                <SegmentedControlItem id="GREENHOUSE" className="min-h-9">Greenhouse</SegmentedControlItem>
+              </SegmentedControl>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

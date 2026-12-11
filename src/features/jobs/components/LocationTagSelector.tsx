@@ -108,7 +108,7 @@ export function LocationTagSelector({
   const totalOptions = suggestions.length + (canAddCustom ? 1 : 0);
 
   return (
-    <div ref={containerRef} className="relative flex flex-col gap-1.5">
+    <div ref={containerRef} className="relative flex min-w-0 flex-col gap-1.5">
       <label
         htmlFor="location-tag-search"
         className="text-caption-1-semibold text-text-secondary"

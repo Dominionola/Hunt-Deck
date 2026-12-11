@@ -142,24 +142,24 @@ export function TopBar() {
   };
 
   return (
-    <header className="sticky top-0 z-30 flex min-h-16 w-full items-center justify-between gap-4 border-b border-separator-border bg-background-primary-default/85 px-4 py-2 backdrop-blur-md sm:px-6 lg:px-8">
+    <header className="sticky top-0 z-30 flex min-h-16 w-full items-center justify-between gap-2 border-b border-separator-border bg-background-primary-default/85 px-3 py-2 backdrop-blur-md sm:gap-4 sm:px-6 lg:px-8">
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <Button
           variant="ghost"
           iconOnly
           leadingIcon={RiMenuLine}
-          className="min-h-11 min-w-11 lg:hidden"
+          className="min-h-11 min-w-11 shrink-0 lg:hidden"
           onClick={toggleMobileMenu}
           aria-label="Open sidebar menu"
         />
         <Button
           variant="secondary"
-          className="min-h-11 min-w-0 sm:w-80 sm:justify-start"
+          className="min-h-11 min-w-0 flex-1 justify-start sm:flex-initial sm:w-80"
           leadingIcon={RiSearchLine}
           onClick={openCommandPalette}
         >
-          <span className="inline-flex items-center gap-2.5">
-            <span>Search opportunities</span>
+          <span className="inline-flex min-w-0 items-center gap-2.5">
+            <span className="truncate">Search opportunities</span>
             <Kbd className="hidden sm:inline-flex">⌘K</Kbd>
           </span>
         </Button>
@@ -178,7 +178,7 @@ export function TopBar() {
             aria-label="First-mover job alerts"
             placement="bottom end"
             offset={8}
-            className="w-80 sm:w-96"
+            className="w-[min(24rem,calc(100vw-2rem))]"
           >
             <div className="flex items-center justify-between gap-2 px-3 py-2">
               <div>

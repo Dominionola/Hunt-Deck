@@ -12,7 +12,7 @@ export function DashboardShell({ children, user }: { children: React.ReactNode; 
   return (
     <QueryProvider>
       <DashboardProvider user={user}>
-        <div className="min-h-screen flex bg-background-secondary-default text-text-primary antialiased">
+        <div className="min-h-screen flex w-full overflow-x-clip bg-background-secondary-default text-text-primary antialiased">
           {/* Persistent Responsive Sidebar */}
           <Sidebar />
 
@@ -22,7 +22,7 @@ export function DashboardShell({ children, user }: { children: React.ReactNode; 
             <TopBar />
 
             {/* Subpage Route Content */}
-            <main className="flex-1 min-w-0" id="dashboard-content">
+            <main className="flex-1 min-w-0 overflow-x-clip" id="dashboard-content">
               {children}
             </main>
           </div>

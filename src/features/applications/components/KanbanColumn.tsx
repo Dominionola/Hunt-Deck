@@ -49,7 +49,7 @@ export function KanbanColumn({
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className={`flex flex-col min-w-[280px] max-w-[320px] w-full shrink-0 rounded-3xl bg-[#FAF7F0] border transition-colors flex-1 pb-4 ${
+      className={`flex flex-col min-w-[280px] max-w-[320px] w-[84vw] sm:w-full shrink-0 snap-center rounded-3xl bg-[#FAF7F0] border transition-colors flex-1 pb-4 ${
         isDragOver
           ? "border-[#2D5F8A] bg-[#2D5F8A]/5 shadow-sm"
           : "border-[#E5E1D8]/80"

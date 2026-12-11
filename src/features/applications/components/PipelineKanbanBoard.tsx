@@ -276,7 +276,7 @@ export function PipelineKanbanBoard({ initialApplications }: PipelineKanbanBoard
   return (
     <div className="space-y-6">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white p-4 sm:p-5 rounded-3xl border border-[#E5E1D8] shadow-2xs">
-        <div className="flex items-center gap-2.5 flex-1 max-w-md">
+        <div className="flex items-center gap-2.5 flex-1 max-w-md min-w-0">
           <div className="relative w-full">
             <MagnifyingGlass
               size={16}
@@ -287,63 +287,65 @@ export function PipelineKanbanBoard({ initialApplications }: PipelineKanbanBoard
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Filter by company, role, or keywords…"
-              className="w-full pl-9 pr-4 py-2 text-xs rounded-xl bg-[#FAF7F0] border border-[#E5E1D8] text-[#16213A] placeholder-[#5B6478] focus:outline-none focus:ring-2 focus:ring-[#2D5F8A] transition-all"
+              className="w-full min-h-11 pl-9 pr-4 py-2 text-xs rounded-xl bg-[#FAF7F0] border border-[#E5E1D8] text-[#16213A] placeholder-[#5B6478] focus:outline-none focus:ring-2 focus:ring-[#2D5F8A] transition-all"
             />
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 bg-[#FAF7F0] p-1 rounded-2xl border border-[#E5E1D8]">
-            <button
-              type="button"
-              onClick={() => setFilterType("all")}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                filterType === "all"
-                  ? "bg-[#16213A] text-white shadow-2xs"
-                  : "text-[#5B6478] hover:text-[#16213A]"
-              }`}
-            >
-              All ({applications.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilterType("remote")}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                filterType === "remote"
-                  ? "bg-[#16213A] text-white shadow-2xs"
-                  : "text-[#5B6478] hover:text-[#16213A]"
-              }`}
-            >
-              Remote Only
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilterType("high-match")}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                filterType === "high-match"
-                  ? "bg-[#16213A] text-white shadow-2xs"
-                  : "text-[#5B6478] hover:text-[#16213A]"
-              }`}
-            >
-              90%+ Match
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilterType("followup")}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                filterType === "followup"
-                  ? "bg-[#16213A] text-white shadow-2xs"
-                  : "text-[#5B6478] hover:text-[#16213A]"
-              }`}
-            >
-              Follow-ups Due
-            </button>
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2">
+          <div className="max-w-full overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <div className="inline-flex items-center gap-1 bg-[#FAF7F0] p-1 rounded-2xl border border-[#E5E1D8]">
+              <button
+                type="button"
+                onClick={() => setFilterType("all")}
+                className={`shrink-0 min-h-9 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                  filterType === "all"
+                    ? "bg-[#16213A] text-white shadow-2xs"
+                    : "text-[#5B6478] hover:text-[#16213A]"
+                }`}
+              >
+                All ({applications.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilterType("remote")}
+                className={`shrink-0 min-h-9 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                  filterType === "remote"
+                    ? "bg-[#16213A] text-white shadow-2xs"
+                    : "text-[#5B6478] hover:text-[#16213A]"
+                }`}
+              >
+                Remote Only
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilterType("high-match")}
+                className={`shrink-0 min-h-9 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                  filterType === "high-match"
+                    ? "bg-[#16213A] text-white shadow-2xs"
+                    : "text-[#5B6478] hover:text-[#16213A]"
+                }`}
+              >
+                90%+ Match
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilterType("followup")}
+                className={`shrink-0 min-h-9 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                  filterType === "followup"
+                    ? "bg-[#16213A] text-white shadow-2xs"
+                    : "text-[#5B6478] hover:text-[#16213A]"
+                }`}
+              >
+                Follow-ups Due
+              </button>
+            </div>
           </div>
 
           <button
             type="button"
             onClick={() => handleQuickAdd("saved")}
-            className="flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-xl bg-[#16213A] text-white text-xs font-bold hover:bg-[#0D1527] transition-all shadow-2xs hover:shadow-xs active:scale-[0.98] cursor-pointer"
+            className="flex items-center justify-center gap-2 min-h-[44px] w-full sm:w-auto px-4 py-2 rounded-xl bg-[#16213A] text-white text-xs font-bold hover:bg-[#0D1527] transition-all shadow-2xs hover:shadow-xs active:scale-[0.98] cursor-pointer"
           >
             <Plus size={15} weight="bold" />
             <span>Add Opportunity</span>
@@ -351,7 +353,7 @@ export function PipelineKanbanBoard({ initialApplications }: PipelineKanbanBoard
         </div>
       </div>
 
-      <div className="flex gap-4 overflow-x-auto pb-6 pt-1 select-none min-h-[600px] scrollbar-thin">
+      <div className="flex gap-4 overflow-x-auto snap-x snap-mandatory pb-6 pt-1 select-none min-h-[600px] scrollbar-thin">
         {STAGES.map((stage) => {
           const stageApps = filteredApplications.filter((app) => app.stage === stage.id);
           return (

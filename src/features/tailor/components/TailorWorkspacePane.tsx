@@ -124,28 +124,30 @@ export function TailorWorkspacePane({
   };
 
   return (
-    <main className="w-full lg:w-[55%] xl:w-[58%] flex flex-col gap-4 rounded-3xl border border-border-button-default bg-background-primary-default p-5 sm:p-6 shadow-xs">
+    <main className="w-full min-w-0 overflow-hidden lg:w-[55%] xl:w-[58%] flex flex-col gap-4 rounded-3xl border border-border-button-default bg-background-primary-default p-4 sm:p-6 shadow-xs">
       <Tabs
         selectedKey={activeTab}
         onSelectionChange={(key) => setActiveTab(key as "resume" | "cover_letter" | "audit")}
       >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <TabList aria-label="Tailoring workspace sections" className="w-auto border-b-0">
-            <Tab id="resume" icon={RiFileTextLine} className="min-h-11">
-              ATS Resume
-            </Tab>
-            <Tab id="cover_letter" icon={RiMailLine} className="min-h-11">
-              Cover Letter
-            </Tab>
-            <Tab
-              id="audit"
-              icon={RiShieldCheckLine}
-              count={session.auditReport.overallScore}
-              className="min-h-11"
-            >
-              Pre-Flight Audit
-            </Tab>
-          </TabList>
+          <div className="max-w-full overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <TabList aria-label="Tailoring workspace sections" className="w-max sm:w-auto border-b-0">
+              <Tab id="resume" icon={RiFileTextLine} className="min-h-11 shrink-0">
+                ATS Resume
+              </Tab>
+              <Tab id="cover_letter" icon={RiMailLine} className="min-h-11 shrink-0">
+                Cover Letter
+              </Tab>
+              <Tab
+                id="audit"
+                icon={RiShieldCheckLine}
+                count={session.auditReport.overallScore}
+                className="min-h-11 shrink-0"
+              >
+                Pre-Flight Audit
+              </Tab>
+            </TabList>
+          </div>
 
           {/* Global Export Action Buttons */}
           <div className="flex flex-wrap items-center gap-2">
@@ -190,7 +192,7 @@ export function TailorWorkspacePane({
         <TabPanel id="resume">
           <div className="space-y-6">
             {/* Status Sub-Banner */}
-            <div className="p-3 bg-[#FAF7F0] border border-[#E5E1D8] rounded-xl flex items-center justify-between text-xs">
+            <div className="p-3 bg-[#FAF7F0] border border-[#E5E1D8] rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2">
                 <Sparkle size={14} className="text-[#2D5F8A]" />
                 <span className="font-semibold text-[#16213A]">
@@ -375,22 +377,25 @@ export function TailorWorkspacePane({
           <div className="space-y-5">
             {/* Tone Selector & Anti-Cliche Badge */}
             <div className="p-4 bg-[#FAF7F0] border border-[#E5E1D8] rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
+              <div className="min-w-0 max-w-full">
                 <div className="text-[10px] font-bold text-[#5B6478] uppercase tracking-wider mb-1.5">
                   Tone Calibration
                 </div>
-                <SegmentedControl
-                  aria-label="Cover letter tone calibration"
-                  selectedKeys={[session.coverLetter.tone]}
-                  onSelectionChange={(keys) => {
-                    const selected = [...keys][0] as CoverLetterTone | undefined;
-                    if (selected) onToneChange(selected);
-                  }}
-                >
-                  <SegmentedControlItem id="modern_tech" className="min-h-10">Modern tech</SegmentedControlItem>
-                  <SegmentedControlItem id="executive" className="min-h-10">Executive</SegmentedControlItem>
-                  <SegmentedControlItem id="warm" className="min-h-10">Warm</SegmentedControlItem>
-                </SegmentedControl>
+                <div className="max-w-full overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  <SegmentedControl
+                    aria-label="Cover letter tone calibration"
+                    selectedKeys={[session.coverLetter.tone]}
+                    className="w-full sm:w-auto"
+                    onSelectionChange={(keys) => {
+                      const selected = [...keys][0] as CoverLetterTone | undefined;
+                      if (selected) onToneChange(selected);
+                    }}
+                  >
+                    <SegmentedControlItem id="modern_tech" className="min-h-10 flex-1 sm:flex-initial">Modern tech</SegmentedControlItem>
+                    <SegmentedControlItem id="executive" className="min-h-10 flex-1 sm:flex-initial">Executive</SegmentedControlItem>
+                    <SegmentedControlItem id="warm" className="min-h-10 flex-1 sm:flex-initial">Warm</SegmentedControlItem>
+                  </SegmentedControl>
+                </div>
               </div>
 
               <div className="flex items-center gap-3">

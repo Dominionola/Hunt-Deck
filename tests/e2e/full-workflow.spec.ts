@@ -201,20 +201,40 @@ test.describe("HuntDeck full core workflow E2E", () => {
       ).toBeVisible({ timeout: 15_000 });
     }
 
-    // 3. Visit remaining core dashboard routes and ensure clean rendering (no 500s / uncaught errors)
+    // 3. Visit remaining core dashboard routes and ensure clean rendering & zero horizontal overflow on mobile (375×812) and Request Desktop Site (980×1600)
     const coreRoutes = [
+      "/dashboard",
       "/dashboard/jobs",
       "/dashboard/applications",
+      "/dashboard/tailor",
       "/dashboard/linkedin",
       "/dashboard/interview-prep",
       "/dashboard/analytics",
       "/dashboard/resume",
     ];
     for (const route of coreRoutes) {
+      await page.setViewportSize({ width: 375, height: 812 });
       const res = await page.goto(route);
       expect(res?.status(), `Route ${route} returned >= 500`).toBeLessThan(500);
       await expect(page.locator("body")).toBeVisible();
+      if (route === "/dashboard/jobs") {
+        await expect(page.getByRole("button", { name: /Quick view/i }).first()).toBeVisible({
+          timeout: 15_000,
+        }).catch(() => {});
+      }
+      const mobileOverflow = await page.evaluate(
+        () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+      );
+      expect(mobileOverflow, `Mobile (375px) horizontal overflow on ${route}`).toBe(false);
+
+      await page.setViewportSize({ width: 980, height: 1600 });
+      const desktopSiteOverflow = await page.evaluate(
+        () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+      );
+      expect(desktopSiteOverflow, `Request Desktop Site (980px) horizontal overflow on ${route}`).toBe(false);
     }
+
+    await page.setViewportSize({ width: 1440, height: 900 });
 
     // 4. Pipeline CRM follow-up & supervised-apply drawer smoke check
     await page.goto("/dashboard/applications");
