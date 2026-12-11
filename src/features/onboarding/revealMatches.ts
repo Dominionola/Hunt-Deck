@@ -174,7 +174,9 @@ export function buildRevealQueryParams(params: {
   if (locations.length > 0) qs.set("locations", locations.join(","));
 
   if (params.workArrangement && params.workArrangement !== "ANY") {
-    qs.set("remoteType", params.workArrangement);
+    const normalizedArrangement =
+      params.workArrangement === "REMOTE" ? "REMOTE_ONLY" : params.workArrangement;
+    qs.set("remoteType", normalizedArrangement);
   }
 
   if (typeof params.minSalary === "number" && params.minSalary > 0) {
@@ -218,17 +220,16 @@ export async function loadLiveRevealMatches(
   }
 
   const filteredRes = await fetcher(`/api/jobs?${qs.toString()}`, { cache: "no-store" });
-  if (!filteredRes.ok) {
-    throw new Error("Unable to load live opportunities right now.");
-  }
-  const filteredJson = (await filteredRes.json().catch(() => null)) as {
-    items?: LiveJobListingDto[];
-  } | null;
-  if (Array.isArray(filteredJson?.items) && filteredJson.items.length > 0) {
-    return {
-      matches: mapLiveJobsToRevealCards(filteredJson.items, candidateProfile),
-      source: "catalog",
-    };
+  if (filteredRes.ok) {
+    const filteredJson = (await filteredRes.json().catch(() => null)) as {
+      items?: LiveJobListingDto[];
+    } | null;
+    if (Array.isArray(filteredJson?.items) && filteredJson.items.length > 0) {
+      return {
+        matches: mapLiveJobsToRevealCards(filteredJson.items, candidateProfile),
+        source: "catalog",
+      };
+    }
   }
 
   const broadRes = await fetcher("/api/jobs?limit=6", { cache: "no-store" });

@@ -62,6 +62,7 @@ const panel = "min-w-0 w-full overflow-hidden rounded-3xl border border-border-b
 type FeedItem = DrawerJobItem & {
   companyLogo?: string | null;
   companySummary?: string | null;
+  isFallbackCatalog?: boolean;
 };
 
 function EmployerAvatar({ company, logo }: { company: string; logo?: string | null }) {
@@ -339,23 +340,53 @@ export function JobFeed() {
         ...(sortBy === "recent" ? { sort: "recent" } : {}),
       });
 
-      const response = await fetch(
-        `/api/jobs${mode === "personalized" ? "/matches" : ""}?${params}`,
-        { signal }
-      );
+      const endpoint = `/api/jobs${mode === "personalized" ? "/matches" : ""}?${params}`;
+      const response = await fetch(endpoint, { signal });
       if (!response.ok) {
-        throw new Error(
-          response.status === 401
-            ? "Your session expired. Sign in again."
-            : "Job listings could not be loaded. Please retry."
-        );
+        if (response.status === 401) {
+          throw new Error("Your session expired. Sign in again.");
+        }
+        if (mode === "personalized") {
+          const fallbackRes = await fetch(`/api/jobs?${params}`, { signal });
+          if (fallbackRes.ok) {
+            const fallbackData = jobListingResponseSchema.parse(await fallbackRes.json());
+            return {
+              items: fallbackData.items.map((item) => ({ ...item, isFallbackCatalog: true })) as FeedItem[],
+              total: fallbackData.pagination.total,
+              personalization: "incompatible_resume" as const,
+              usedCatalogFallback: true,
+            };
+          }
+        }
+        throw new Error("Job listings could not be loaded. Please retry.");
       }
       const localData = jobListingResponseSchema.parse(await response.json());
+
+      if (
+        mode === "personalized" &&
+        (localData.personalization === "no_resume" ||
+          localData.personalization === "incompatible_resume" ||
+          (localData.items.length === 0 && localData.pagination.total === 0))
+      ) {
+        const fallbackRes = await fetch(`/api/jobs?${params}`, { signal });
+        if (fallbackRes.ok) {
+          const fallbackData = jobListingResponseSchema.parse(await fallbackRes.json());
+          if (fallbackData.items.length > 0) {
+            return {
+              items: fallbackData.items.map((item) => ({ ...item, isFallbackCatalog: true })) as FeedItem[],
+              total: fallbackData.pagination.total,
+              personalization: localData.personalization,
+              usedCatalogFallback: true,
+            };
+          }
+        }
+      }
 
       return {
         items: localData.items as FeedItem[],
         total: localData.pagination.total,
         personalization: localData.personalization,
+        usedCatalogFallback: false,
       };
     },
     staleTime: 2 * 60_000,
@@ -1259,7 +1290,9 @@ export function JobFeed() {
 
       {mode === "personalized" && (
         <p className="text-body-2-regular text-text-secondary">
-          Ranks saved listings by similarity to your primary resume, boosted for selected target roles and seamlessly supplemented from our wider live ATS catalog when searches narrow. Similarity is not a qualification score or hiring probability.
+          {feedQuery.data?.usedCatalogFallback
+            ? "Showing live ATS listings ranked by your profile skills and target roles while resume vector matching is unavailable or narrowed."
+            : "Ranks saved listings by similarity to your primary resume, boosted for selected target roles and seamlessly supplemented from our wider live ATS catalog when searches narrow. Similarity is not a qualification score or hiring probability."}
         </p>
       )}
       {saveError && (
@@ -1474,7 +1507,7 @@ export function JobFeed() {
                     </p>
                     <CompatibilityRating
                       score={job.semanticSimilarity}
-                      label={job.isExternalFeed || job.publicSlug ? "Profile match" : "Resume similarity"}
+                      label={job.isExternalFeed || job.publicSlug || job.isFallbackCatalog ? "Profile match" : "Resume similarity"}
                       unrankedLabel={job.publicSlug ? "Live catalog match" : "Not ranked"}
                       unrankedExplanation={
                         job.publicSlug
@@ -1482,7 +1515,7 @@ export function JobFeed() {
                           : "Requires a compatible primary resume embedding to rank similarity."
                       }
                       explanation={
-                        job.isExternalFeed || job.publicSlug
+                        job.isExternalFeed || job.publicSlug || job.isFallbackCatalog
                           ? "Estimated match from your primary resume skills, target roles, and work arrangement."
                           : "Vector cosine similarity between your primary resume and this posting, boosted for selected target roles. Not a qualification or hiring probability score."
                       }

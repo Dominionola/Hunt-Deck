@@ -140,6 +140,59 @@ describe("Onboarding Step 4 Live Reveal Loader", () => {
     assert.equal(formatJobCompensation(140000, null), "$140,000+");
     assert.equal(formatJobCompensation(null, null), "Compensation unlisted");
   });
+
+  it("maps Step 3 REMOTE arrangement to remoteType=REMOTE_ONLY and falls back to broad catalog on filtered error", async () => {
+    const calls: string[] = [];
+    const fetcher = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.startsWith("/api/jobs/matches?")) {
+        return new Response(
+          JSON.stringify({ success: true, personalization: "incompatible_resume", items: [] }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.startsWith("/api/jobs?limit=6&")) {
+        return new Response(JSON.stringify({ error: "Filtered query failed" }), { status: 400 });
+      }
+      return new Response(
+        JSON.stringify({
+          success: true,
+          items: [
+            {
+              id: "job_broad_1",
+              title: "Business Process Analyst",
+              company: "Acme Corp",
+              location: "Remote",
+              remoteType: "REMOTE_ONLY",
+              atsPlatform: "OTHER",
+              applicationUrl: "https://example.com/jobs/1",
+              postedAt: new Date().toISOString(),
+              salaryMin: null,
+              salaryMax: null,
+              techStack: ["SQL"],
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }) as typeof fetch;
+
+    const result = await loadLiveRevealMatches({
+      candidateSkills: [{ name: "SQL", category: "Languages", isVerified: true }],
+      targetTitles: ["Business Process Analyst"],
+      workArrangement: "REMOTE",
+      fetcher,
+    });
+
+    assert.ok(calls[0].includes("remoteType=REMOTE_ONLY"));
+    assert.ok(!calls[0].includes("remoteType=REMOTE&"));
+    assert.ok(calls[1].includes("remoteType=REMOTE_ONLY"));
+    assert.equal(calls[2], "/api/jobs?limit=6");
+    assert.equal(result.source, "broad_catalog");
+    assert.equal(result.matches.length, 1);
+    assert.equal(result.matches[0].roleTitle, "Business Process Analyst");
+  });
 });
 
 describe("First-Mover Alerts & ATS Mapper Hardening", () => {

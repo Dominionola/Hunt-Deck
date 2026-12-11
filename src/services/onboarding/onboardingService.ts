@@ -43,3 +43,76 @@ export async function persistOnboarding(
     return { resumeId: resume.id };
   });
 }
+
+/**
+ * Generates and stores a 1024-dim resume embedding on onboarding completion when
+ * the resume lacks a compatible vector (e.g. scratch mode or prior inline timeout).
+ * Best-effort: swallows provider failures so onboarding save never blocks.
+ */
+export async function ensureOnboardingResumeEmbedding(
+  userId: string,
+  resumeId: string,
+): Promise<boolean> {
+  if (!process.env.CLOUDFLARE_ACCOUNT_ID?.trim() || !process.env.CLOUDFLARE_AI_API_TOKEN?.trim()) {
+    return false;
+  }
+
+  try {
+    const {
+      CLOUDFLARE_BGE_M3_MODEL,
+      CLOUDFLARE_BGE_M3_VERSION,
+      generateCandidateOrJobEmbedding,
+    } = await import("@/services/ai/cloudflareEmbeddingService");
+
+    const model = process.env.CLOUDFLARE_EMBEDDING_MODEL || CLOUDFLARE_BGE_M3_MODEL;
+    const version = process.env.CLOUDFLARE_EMBEDDING_VERSION || CLOUDFLARE_BGE_M3_VERSION;
+
+    const rows = await db.$queryRaw<
+      Array<{
+        extractedText: string;
+        parsedData: unknown;
+        embeddingModel: string | null;
+        embeddingVersion: string | null;
+        hasEmbedding: boolean;
+      }>
+    >`SELECT "extractedText", "parsedData", "embeddingModel", "embeddingVersion", "embedding1024" IS NOT NULL AS "hasEmbedding"
+      FROM resumes WHERE id = ${resumeId} AND "userId" = ${userId} LIMIT 1`;
+
+    const row = rows[0];
+    if (!row) return false;
+    if (row.hasEmbedding && row.embeddingModel === model && row.embeddingVersion === version) {
+      return true;
+    }
+
+    let sourceText = row.extractedText?.trim() ?? "";
+    if (!sourceText) {
+      const parsed = resumeParsedDataSchema.safeParse(row.parsedData);
+      const profile = await db.profile.findUnique({
+        where: { userId },
+        select: { targetTitles: true, preferredLocations: true, remotePreference: true },
+      });
+      const parts = [
+        parsed.success && parsed.data.targetSeniority ? `Seniority: ${parsed.data.targetSeniority}` : "",
+        profile?.targetTitles?.length ? `Target roles: ${profile.targetTitles.join(", ")}` : "",
+        parsed.success && parsed.data.skills.length ? `Skills: ${parsed.data.skills.join(", ")}` : "",
+        profile?.preferredLocations?.length ? `Locations: ${profile.preferredLocations.join(", ")}` : "",
+        profile?.remotePreference ? `Arrangement: ${profile.remotePreference}` : "",
+      ].filter(Boolean);
+      sourceText = parts.join("\n").trim();
+    }
+
+    if (!sourceText) return false;
+
+    const embedding = await generateCandidateOrJobEmbedding(sourceText);
+    await db.$executeRaw`UPDATE "resumes"
+      SET "embedding1024" = ${JSON.stringify(embedding.vector)}::vector,
+        "embeddingModel" = ${embedding.model},
+        "embeddingVersion" = ${embedding.version},
+        "contentHash" = ${embedding.contentHash},
+        "embeddedAt" = NOW()
+      WHERE "id" = ${resumeId} AND "userId" = ${userId}`;
+    return true;
+  } catch {
+    return false;
+  }
+}

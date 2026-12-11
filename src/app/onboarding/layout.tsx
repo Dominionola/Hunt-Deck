@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { runWithDbSession } from "@/lib/db";
 import { getAuthenticatedUser } from "@/services/auth/serverAuth";
 
 export const metadata: Metadata = {
@@ -9,7 +10,8 @@ export const metadata: Metadata = {
 };
 
 export default async function OnboardingLayout({ children }: { children: React.ReactNode }) {
-  if (!await getAuthenticatedUser()) redirect("/login");
+  const user = await runWithDbSession(() => getAuthenticatedUser());
+  if (!user) redirect("/login");
   return (
     <div className="min-h-screen bg-[#FAF7F0] bg-[radial-gradient(ellipse_80%_80%_at_50%_-20%,rgba(45,95,138,0.06),rgba(250,247,240,0))] font-sans text-[#16213A] selection:bg-[#2D5F8A]/15 selection:text-[#16213A]">
       <header className="sticky top-0 z-40 border-b border-[#E5E1D8]/80 bg-white/85 backdrop-blur-md transition-colors">

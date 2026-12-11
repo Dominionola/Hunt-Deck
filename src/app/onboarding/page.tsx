@@ -72,23 +72,53 @@ function OnboardingWizard() {
     goToStep("targets");
   };
 
-  const handleStep3Complete = (data: Step3TargetsInput) => {
-    setTargetsData(data);
-    goToStep("reveal");
-  };
-
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [savedPayloadKey, setSavedPayloadKey] = useState<string | null>(null);
+
+  const handleStep3Complete = async (data: Step3TargetsInput) => {
+    setTargetsData(data);
+    if (!importData || !skillsData) {
+      setSubmitError("Complete each onboarding step before saving your profile.");
+      return;
+    }
+    const payload = { importData, skillsData, targetsData: data };
+    const payloadKey = JSON.stringify(payload);
+    if (savedPayloadKey === payloadKey) {
+      setSubmitError(null);
+      goToStep("reveal");
+      return;
+    }
+    setIsSubmitting(true);
+    setSubmitError(null);
+    try {
+      await saveOnboarding(payload);
+      setSavedPayloadKey(payloadKey);
+      goToStep("reveal");
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : "Your profile could not be saved. Please retry.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   const handleEnterDashboard = async () => {
     if (!importData || !skillsData || !targetsData) {
       setSubmitError("Complete each onboarding step before saving your profile.");
       return;
     }
+    const payload = { importData, skillsData, targetsData };
+    const payloadKey = JSON.stringify(payload);
+    if (savedPayloadKey === payloadKey) {
+      router.push("/dashboard");
+      router.refresh();
+      return;
+    }
     setIsSubmitting(true);
     setSubmitError(null);
     try {
-      await saveOnboarding({ importData, skillsData, targetsData });
+      await saveOnboarding(payload);
+      setSavedPayloadKey(payloadKey);
       router.push("/dashboard");
       router.refresh();
     } catch (error) {
@@ -153,6 +183,8 @@ function OnboardingWizard() {
             verifiedSkills={skillsData?.skills.filter((skill) => skill.isVerified).map((skill) => skill.name)}
             onBack={() => goToStep("skills")}
             onComplete={handleStep3Complete}
+            isSaving={isSubmitting}
+            saveError={submitError}
           />
         )}
 

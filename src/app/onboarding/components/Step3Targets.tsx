@@ -24,7 +24,9 @@ interface Step3TargetsProps {
   parsedResume?: ResumeParsedData;
   verifiedSkills?: string[];
   onBack: () => void;
-  onComplete: (data: Step3TargetsInput) => void;
+  onComplete: (data: Step3TargetsInput) => void | Promise<void>;
+  isSaving?: boolean;
+  saveError?: string | null;
 }
 const tiers: { id: SeniorityLevel; label: string }[] = [
   { id: "ENTRY", label: "Entry" }, { id: "MID", label: "Mid-level" }, { id: "SENIOR", label: "Senior" },
@@ -35,7 +37,7 @@ const arrangements: { id: WorkArrangement; label: string }[] = [
 ];
 const split = (value: string) => [...new Set(value.split(",").map((s) => s.trim()).filter(Boolean))];
 
-export function Step3Targets({ initialData, parsedResume, verifiedSkills = [], onBack, onComplete }: Step3TargetsProps) {
+export function Step3Targets({ initialData, parsedResume, verifiedSkills = [], onBack, onComplete, isSaving = false, saveError = null }: Step3TargetsProps) {
   const [titles, setTitles] = useState(initialData?.targetTitles?.join("; ") ?? "");
   const [locations, setLocations] = useState(initialData?.preferredLocations?.join(", ") ?? "");
   const [workArrangement, setWorkArrangement] = useState<WorkArrangement | undefined>(initialData?.workArrangement);
@@ -91,8 +93,8 @@ export function Step3Targets({ initialData, parsedResume, verifiedSkills = [], o
       <Input label="Preferred locations (optional)" value={locations} onChange={setLocations} placeholder="e.g. Lagos, London" hint="Separate locations with commas. Leave blank if you have no location preference." fieldClassName="min-h-11" />
       <fieldset className="space-y-3"><legend className="text-body-medium">Target seniority</legend><div className="flex flex-wrap gap-2">{tiers.map((tier) => <Button key={tier.id} variant={seniorityLevel === tier.id ? "primary" : "secondary"} aria-pressed={seniorityLevel === tier.id} className="min-h-11" onClick={() => setSeniorityLevel(tier.id)}>{tier.label}</Button>)}</div></fieldset>
       <Input label="Minimum annual salary (USD)" value={salary} onChange={setSalary} inputMode="numeric" hint="Use 0 for no minimum. Listings without salary information are not a confirmed salary match." fieldClassName="min-h-11" />
-      {error && <p role="alert" className="text-body-regular text-text-error-primary">{error}</p>}
-      <div className={cx("flex flex-wrap justify-between gap-3 border-t border-separator-border pt-5")}><Button variant="secondary" leadingIcon={RiArrowLeftLine} className="min-h-11" onClick={onBack}>Back</Button><Button trailingIcon={RiArrowRightLine} className="min-h-11" onClick={next}>Preview opportunities</Button></div>
+      {(error || saveError) && <p role="alert" className="text-body-regular text-text-error-primary">{error || saveError}</p>}
+      <div className={cx("flex flex-wrap justify-between gap-3 border-t border-separator-border pt-5")}><Button variant="secondary" leadingIcon={RiArrowLeftLine} className="min-h-11" disabled={isSaving} onClick={onBack}>Back</Button><Button trailingIcon={RiArrowRightLine} className="min-h-11" disabled={isSaving} onClick={next}>{isSaving ? "Saving profile..." : "Preview opportunities"}</Button></div>
     </div>
   </div>;
 }
