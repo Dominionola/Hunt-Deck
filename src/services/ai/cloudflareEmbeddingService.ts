@@ -52,25 +52,33 @@ export function getCloudflareAiConfig(): {
   model: string;
   version: string;
   endpoint: string;
+  isConfigured: boolean;
 } {
   const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
   const apiToken = process.env.CLOUDFLARE_AI_API_TOKEN;
 
-  if (!accountId || !apiToken) {
-    throw new Error(
-      "Cloudflare Workers AI is not configured. Set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_AI_API_TOKEN."
-    );
-  }
-
   const model = process.env.CLOUDFLARE_EMBEDDING_MODEL || CLOUDFLARE_BGE_M3_MODEL;
   const version = process.env.CLOUDFLARE_EMBEDDING_VERSION || CLOUDFLARE_BGE_M3_VERSION;
+
+  if (!accountId || !apiToken) {
+    return {
+      accountId: "",
+      apiToken: "",
+      model,
+      version,
+      endpoint: "",
+      isConfigured: false,
+    };
+  }
+
   const endpoint = `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${model}`;
 
-  return { accountId, apiToken, model, version, endpoint };
+  return { accountId, apiToken, model, version, endpoint, isConfigured: true };
 }
 
 /**
  * Generates 1,024-dim dense embedding vector using Cloudflare Workers AI @cf/baai/bge-m3
+ * Falls back to deterministic mock embeddings for local development when credentials are not configured.
  */
 export async function generateCloudflareEmbedding(text: string): Promise<TypedEmbedding> {
   const sanitized = text.replace(/\s+/g, " ").trim().slice(0, 8000);
@@ -79,7 +87,13 @@ export async function generateCloudflareEmbedding(text: string): Promise<TypedEm
   }
 
   const contentHash = computeContentHash(sanitized);
-  const { apiToken, model, version, endpoint } = getCloudflareAiConfig();
+  const { apiToken, model, version, endpoint, isConfigured } = getCloudflareAiConfig();
+
+  // Use mock embeddings for local development when Cloudflare is not configured
+  if (!isConfigured) {
+    return generateMockBgeM3Embedding(sanitized);
+  }
+
   if (isProviderCircuitOpen("cloudflare_workers_ai")) {
     throw new CircuitOpenError("cloudflare_workers_ai");
   }

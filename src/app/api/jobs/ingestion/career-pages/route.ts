@@ -122,7 +122,8 @@ export async function POST(request: Request) {
         const res = await persistIngestedJob(posting);
         saved++;
         if (res.embedded) embedded++;
-      } catch {
+      } catch (error) {
+        console.error("[career-pages] Failed to persist job:", error);
         failed++;
       }
     }

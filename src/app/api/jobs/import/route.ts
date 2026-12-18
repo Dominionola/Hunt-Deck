@@ -109,7 +109,8 @@ export async function POST(request: Request) {
       postedAt: new Date(),
     });
     return NextResponse.json({ success: true, jobId: saved.id }, { headers });
-  } catch {
+  } catch (error) {
+    console.error("[job-import] Failed to persist job:", error);
     return NextResponse.json(
       { error: "Could not save this job right now. Please try again." },
       { status: 503, headers }

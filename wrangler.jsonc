@@ -1,0 +1,36 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "huntdeck-app",
+  "main": "worker.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true
+    }
+  },
+  "triggers": {
+    "crons": [
+      "0 9 * * 1"
+    ]
+  },
+  "vars": {
+    "CRON_SECRET": "${CRON_SECRET}"
+  },
+  "assets": {
+    "binding": "ASSETS",
+    "bucket_name": "huntdeck-assets-dev"
+  },
+  "d1_databases": [],
+  "r2_buckets": [
+    {
+      "binding": "RESUMES_BUCKET",
+      "bucket_name": "huntdeck-resumes-dev"
+    }
+  ],
+  "ai": {
+    "binding": "AI"
+  }
+}
