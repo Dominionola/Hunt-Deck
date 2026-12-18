@@ -1,0 +1,7 @@
+-- AlterTable
+ALTER TABLE "profiles"
+ADD COLUMN "emailDigestEnabled" BOOLEAN NOT NULL DEFAULT true,
+ADD COLUMN "emailDigestDay" INTEGER NOT NULL DEFAULT 1,
+ADD COLUMN "emailDigestHour" INTEGER NOT NULL DEFAULT 9,
+ADD COLUMN "emailDigestTimezone" TEXT NOT NULL DEFAULT 'UTC',
+ADD COLUMN "lastDigestSentAt" TIMESTAMP(3);

@@ -50,3 +50,40 @@ test("profilePreferencesSchema rejects unknown fields, negative salary, and over
     false
   );
 });
+
+test("profilePreferencesSchema validates and defaults notification timezone", () => {
+  const valid = profilePreferencesSchema.safeParse({
+    remotePreference: "ANY",
+    preferredLocations: [],
+    targetTitles: [],
+    minSalary: null,
+    emailDigestTimezone: " America/New_York ",
+  });
+  assert.equal(valid.success, true);
+  if (valid.success) {
+    assert.equal(valid.data.emailDigestTimezone, "America/New_York");
+    assert.equal(valid.data.emailDigestEnabled, true);
+    assert.equal(valid.data.emailDigestDay, 1);
+    assert.equal(valid.data.emailDigestHour, 9);
+  }
+
+  const defaulted = profilePreferencesSchema.safeParse({
+    remotePreference: "ANY",
+    preferredLocations: [],
+    targetTitles: [],
+    minSalary: null,
+  });
+  assert.equal(defaulted.success, true);
+  if (defaulted.success) {
+    assert.equal(defaulted.data.emailDigestTimezone, "UTC");
+  }
+
+  const invalid = profilePreferencesSchema.safeParse({
+    remotePreference: "ANY",
+    preferredLocations: [],
+    targetTitles: [],
+    minSalary: null,
+    emailDigestTimezone: "Mars/Olympus_Mons",
+  });
+  assert.equal(invalid.success, false);
+});

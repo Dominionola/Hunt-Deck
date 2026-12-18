@@ -118,6 +118,10 @@ const DEFAULT_PREFERENCES: ProfilePreferencesInput = {
   preferredLocations: [],
   targetTitles: [],
   minSalary: null,
+  emailDigestEnabled: true,
+  emailDigestDay: 1,
+  emailDigestHour: 9,
+  emailDigestTimezone: "UTC",
 };
 
 const ARRANGEMENT_LABELS: Record<ProfilePreferencesInput["remotePreference"], string> = {

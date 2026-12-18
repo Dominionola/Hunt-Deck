@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getAuthenticatedUser } from "@/services/auth/serverAuth";
 import { profilePreferencesSchema } from "@/lib/validations/profile";
+import { verifySameOrigin } from "@/lib/security/originCheck";
 
 const headers = { "Cache-Control": "no-store" };
 
@@ -19,6 +20,10 @@ export async function GET() {
         preferredLocations: true,
         targetTitles: true,
         minSalary: true,
+        emailDigestEnabled: true,
+        emailDigestDay: true,
+        emailDigestHour: true,
+        emailDigestTimezone: true,
       },
     });
 
@@ -29,6 +34,10 @@ export async function GET() {
           preferredLocations: [],
           targetTitles: [],
           minSalary: null,
+          emailDigestEnabled: true,
+          emailDigestDay: 1,
+          emailDigestHour: 9,
+          emailDigestTimezone: "UTC",
         },
       },
       { headers }
@@ -39,10 +48,8 @@ export async function GET() {
 }
 
 export async function PATCH(request: Request) {
-  const origin = request.headers.get("origin");
-  if (origin && origin !== new URL(request.url).origin) {
-    return NextResponse.json({ error: "Invalid request origin." }, { status: 403, headers });
-  }
+  const originError = verifySameOrigin(request);
+  if (originError) return originError;
 
   const user = await getAuthenticatedUser();
   if (!user) {
@@ -73,18 +80,30 @@ export async function PATCH(request: Request) {
         preferredLocations: parsed.data.preferredLocations,
         targetTitles: parsed.data.targetTitles,
         minSalary: parsed.data.minSalary,
+        emailDigestEnabled: parsed.data.emailDigestEnabled,
+        emailDigestDay: parsed.data.emailDigestDay,
+        emailDigestHour: parsed.data.emailDigestHour,
+        emailDigestTimezone: parsed.data.emailDigestTimezone,
       },
       update: {
         remotePreference: parsed.data.remotePreference,
         preferredLocations: parsed.data.preferredLocations,
         targetTitles: parsed.data.targetTitles,
         minSalary: parsed.data.minSalary,
+        emailDigestEnabled: parsed.data.emailDigestEnabled,
+        emailDigestDay: parsed.data.emailDigestDay,
+        emailDigestHour: parsed.data.emailDigestHour,
+        emailDigestTimezone: parsed.data.emailDigestTimezone,
       },
       select: {
         remotePreference: true,
         preferredLocations: true,
         targetTitles: true,
         minSalary: true,
+        emailDigestEnabled: true,
+        emailDigestDay: true,
+        emailDigestHour: true,
+        emailDigestTimezone: true,
       },
     });
 

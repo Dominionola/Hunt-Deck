@@ -83,6 +83,12 @@ model Profile {
   preferredLocations  String[]         @default([])
   remotePreference    RemotePreference @default(ANY)
   experienceYears     Int?
+  // Notification preferences
+  emailDigestEnabled  Boolean          @default(true)
+  emailDigestDay      Int              @default(1) // 0=Sunday, 1=Monday, ..., 6=Saturday
+  emailDigestHour     Int              @default(9) // UTC hour (0-23)
+  emailDigestTimezone String           @default("UTC") // User's timezone for digest scheduling
+  lastDigestSentAt    DateTime?
   createdAt           DateTime         @default(now())
   updatedAt           DateTime         @updatedAt
 
