@@ -5,10 +5,12 @@ const nextConfig: NextConfig = {
   ...(process.env.NODE_ENV === "development" && process.env.HUNTDECK_ISOLATED_DEV === "1" ? { distDir: ".local-services/next-dev" } : {}),
   allowedDevOrigins: [
     "*.trycloudflare.com",
+    "*.lhr.life",
     "fresh-joseph-camping-sheriff.trycloudflare.com",
     "broken-flip-processors-pastor.trycloudflare.com",
     "localhost:3000",
     "127.0.0.1:3000",
+    "192.168.1.194:3000",
   ],
   async headers() {
     return [

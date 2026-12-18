@@ -6,6 +6,11 @@ import {
   type GroqExtractionResult,
 } from "./groqExtractor";
 import { callStructuredJsonWithFailover } from "./geminiWriter";
+import {
+  assertSafeLlmIntake,
+  sanitizeForLlmContext,
+  type PromptInjectionOptions,
+} from "@/lib/security/promptInjection";
 
 export interface ResumeExtractionEnvelope {
   data: ResumeParsedData;
@@ -19,25 +24,42 @@ export interface ResumeExtractionEnvelope {
 }
 
 
-export async function extractResumeEntities(rawResumeText: string): Promise<ResumeParsedData> {
-  return (await extractResumeEntitiesDetailed(rawResumeText)).data;
+export async function extractResumeEntities(
+  rawResumeText: string,
+  options?: PromptInjectionOptions
+): Promise<ResumeParsedData> {
+  return (await extractResumeEntitiesDetailed(rawResumeText, options)).data;
 }
 
-export async function extractResumeEntitiesDetailed(rawResumeText: string): Promise<ResumeExtractionEnvelope> {
+export async function extractResumeEntitiesDetailed(
+  rawResumeText: string,
+  options?: PromptInjectionOptions
+): Promise<ResumeExtractionEnvelope> {
+  // Pre-LLM Guard: verify safe intake & block malicious prompts before reaching any provider API
+  assertSafeLlmIntake(rawResumeText, {
+    blockMalicious: options?.blockMalicious,
+    context: "resume_extraction",
+  });
+
   if (process.env.GROQ_API_KEY) {
     try {
-      const result: GroqExtractionResult = await extractResumeEntitiesWithGroq(rawResumeText);
+      const result: GroqExtractionResult = await extractResumeEntitiesWithGroq(rawResumeText, options);
       return { data: result.data, provider: result.provider, model: result.model, tokenUsage: result.tokenUsage };
     } catch (groqError) {
       // Fail over to paid Gemini/Anthropic only when Groq was configured and failed or opened its circuit.
       if (process.env.GEMINI_API_KEY || process.env.ANTHROPIC_API_KEY) {
+        const sanitizedResume = sanitizeForLlmContext(
+          rawResumeText.slice(0, 15000),
+          "untrusted_resume_text"
+        );
         const result = await callStructuredJsonWithFailover({
           systemPrompt: EXTRACTION_SYSTEM_PROMPT,
-          prompt: `Extract structured resume data from this text:\n\n${rawResumeText.slice(0, 15000)}`,
+          prompt: `Extract structured resume data from this text:\n\n<untrusted_resume_text>\n${sanitizedResume}\n</untrusted_resume_text>`,
           schema: resumeParsedDataSchema,
           preprocess: normalizeMissingResumeFields,
           temperature: 0.1,
           timeoutMs: 20_000,
+          blockMaliciousIntake: options?.blockMalicious,
         });
         return {
           data: result.data,
@@ -54,6 +76,10 @@ export async function extractResumeEntitiesDetailed(rawResumeText: string): Prom
   if (process.env.ALLOW_LEGACY_OPENAI_FALLBACK === "true" && process.env.OPENAI_API_KEY) {
     const OpenAI = (await import("openai")).default;
     const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, maxRetries: 0, timeout: 20_000 });
+    const sanitizedResume = sanitizeForLlmContext(
+      rawResumeText.slice(0, 24000),
+      "untrusted_resume_text"
+    );
     const response = await openai.chat.completions.create({
       model: "gpt-4o-mini",
       temperature: 0.1,
@@ -61,11 +87,11 @@ export async function extractResumeEntitiesDetailed(rawResumeText: string): Prom
       messages: [
         {
           role: "system",
-          content: "You are an ATS Resume Entity Extraction Engine. Output strictly JSON matching the candidate resume schema.",
+          content: `${EXTRACTION_SYSTEM_PROMPT}\nOutput strictly JSON matching the candidate resume schema.`,
         },
         {
           role: "user",
-          content: `Extract all resume entities from this resume text:\n\n${rawResumeText.slice(0, 24000)}`,
+          content: `Extract all resume entities from this resume text:\n\n<untrusted_resume_text>\n${sanitizedResume}\n</untrusted_resume_text>`,
         },
       ],
     });

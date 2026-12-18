@@ -10,6 +10,7 @@ import { classifyResumeFailure, isInvalidExtractionResponse, resumeFailureReason
 
 export function isTransientResumeError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
+  if (error instanceof Error && error.name === "MaliciousPromptInjectionError") return false;
   const value = error as { name?: unknown; status?: unknown; statusCode?: unknown; code?: unknown; cause?: { code?: unknown }; $metadata?: { httpStatusCode?: unknown } };
   const status = value.status ?? value.statusCode ?? value.$metadata?.httpStatusCode;
   const code = value.code ?? value.cause?.code;

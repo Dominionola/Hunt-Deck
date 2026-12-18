@@ -7,6 +7,7 @@ export const RESUME_FAILURE_MESSAGES = {
   EXTRACTION_CONFIGURATION: "Resume extraction needs a service configuration check. Please contact support.",
   EXTRACTION_REJECTED: "The extraction service could not process this document. Please retry or contact support.",
   EXTRACTION_RATE_LIMITED: "The extraction service is busy. Please wait a minute before retrying your PDF.",
+  MALICIOUS_INPUT_BLOCKED: "The uploaded resume contains prohibited instructions or prompt injection patterns and was rejected.",
   EMBEDDING_UNAVAILABLE: "Resume matching preparation is unavailable. Please try again later.",
   PERSISTENCE_UNAVAILABLE: "We couldn’t save the processed resume. Please try again later.",
   TEMPORARILY_UNAVAILABLE: "Resume processing is temporarily unavailable. Please try again later.",
@@ -25,8 +26,10 @@ export function classifyResumeFailure(stage: ResumeProcessingStage, error: unkno
   if (stage === "parsing") return "INVALID_PDF";
   if (stage === "embedding") return "EMBEDDING_UNAVAILABLE";
   if (stage === "persistence") return "PERSISTENCE_UNAVAILABLE";
-  if (error instanceof Error && /not configured/i.test(error.message)) return "EXTRACTION_CONFIGURATION";
+  if (error instanceof Error && error.name === "MaliciousPromptInjectionError") return "MALICIOUS_INPUT_BLOCKED";
+  if (error && typeof error === "object" && "code" in error && error.code === "MALICIOUS_INPUT_BLOCKED") return "MALICIOUS_INPUT_BLOCKED";
   if (status === 401 || status === 403 || status === 404) return "EXTRACTION_CONFIGURATION";
+  if (error instanceof Error && /not configured/i.test(error.message)) return "EXTRACTION_CONFIGURATION";
   if (status === 429) return "EXTRACTION_RATE_LIMITED";
   return isInvalidExtractionResponse(error) ? "EXTRACTION_INVALID_OUTPUT" : "EXTRACTION_REJECTED";
 }

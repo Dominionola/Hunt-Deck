@@ -12,6 +12,10 @@ import {
 import { generateTailoredCoverLetter, type CoverLetterTone } from "@/services/ai/coverLetterGenerator";
 import { auditAtsFormatting } from "@/services/parsing/formattingValidator";
 import { resumeParsedDataSchema, type ResumeParsedData } from "@/lib/validations/resume";
+import {
+  assertSafeLlmIntake,
+  MaliciousPromptInjectionError,
+} from "@/lib/security/promptInjection";
 import { z } from "zod";
 
 const generateTailorSchema = z.object({
@@ -48,6 +52,11 @@ export async function POST(request: Request) {
     }
 
     const { jobTitle, company, jobDescription, tone, applicationId } = parsed.data;
+
+    // Pre-LLM Guard: verify safe intake parameters and block malicious prompt injections
+    assertSafeLlmIntake(jobDescription, { context: "tailor_jobDescription" });
+    assertSafeLlmIntake(jobTitle, { context: "tailor_jobTitle" });
+    assertSafeLlmIntake(company, { context: "tailor_company" });
 
     // 2. Resolve Candidate Master Profile
     let candidate: ResumeParsedData = parsed.data.candidateProfile as ResumeParsedData;
@@ -173,7 +182,16 @@ export async function POST(request: Request) {
       },
       { headers: { "Cache-Control": "no-store" } }
     );
-  } catch {
+  } catch (err) {
+    if (err instanceof MaliciousPromptInjectionError || (err instanceof Error && err.name === "MaliciousPromptInjectionError")) {
+      return NextResponse.json(
+        {
+          error: "Malicious prompt injection or prohibited instruction detected.",
+          errorCode: "MALICIOUS_INPUT_BLOCKED",
+        },
+        { status: 400, headers: { "Cache-Control": "no-store" } }
+      );
+    }
     const msg = "Failed to generate tailored application pack.";
     return NextResponse.json({ error: msg }, { status: 500 });
   }

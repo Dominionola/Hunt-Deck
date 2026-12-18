@@ -1,4 +1,8 @@
 import { extractText } from "unpdf";
+import {
+  assertSafeLlmIntake,
+  type PromptInjectionOptions,
+} from "@/lib/security/promptInjection";
 
 export interface ParsedResumeDocument {
   text: string;
@@ -21,13 +25,24 @@ export function normalizeExtractedText(raw: string): string {
 
 /**
  * Extracts plain text and layout metadata from a PDF buffer.
+ * Optionally validates extracted text against prompt injection patterns when requested.
  */
-export async function parsePdfBuffer(buffer: Buffer | Uint8Array): Promise<ParsedResumeDocument> {
+export async function parsePdfBuffer(
+  buffer: Buffer | Uint8Array,
+  options?: PromptInjectionOptions
+): Promise<ParsedResumeDocument> {
   // PDF.js rejects Node Buffer instances. Copy to a plain typed array so its
   // worker can also transfer the bytes without detaching the caller's buffer.
   const { text, totalPages } = await extractText(new Uint8Array(buffer), { mergePages: true });
 
   const normalized = normalizeExtractedText(Array.isArray(text) ? text.join("\n") : (text || ""));
+
+  if (options?.blockMalicious !== undefined) {
+    assertSafeLlmIntake(normalized, {
+      blockMalicious: options.blockMalicious,
+      context: options.context ?? "parse_pdf_buffer",
+    });
+  }
 
   return {
     text: normalized,

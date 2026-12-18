@@ -10,6 +10,10 @@ import {
   isBulletQuantified,
 } from "@/services/parsing/hireabilityScorer";
 import { resumeParsedDataSchema, type ResumeParsedData } from "@/lib/validations/resume";
+import {
+  assertSafeLlmIntake,
+  MaliciousPromptInjectionError,
+} from "@/lib/security/promptInjection";
 
 const coachRequestSchema = z.discriminatedUnion("mode", [
   z.object({
@@ -119,6 +123,27 @@ export async function POST(request: Request) {
         { error: "Invalid coach request payload." },
         { status: 400, headers: { "Cache-Control": "no-store" } }
       );
+    }
+
+    // Pre-LLM Guard: verify safe intake parameters and block malicious prompt injections
+    const data = parsed.data;
+    if (data.mode === "bullet") {
+      assertSafeLlmIntake(data.bullet, { context: "coach_bullet" });
+      if (data.metricContext) assertSafeLlmIntake(data.metricContext, { context: "coach_metricContext" });
+      assertSafeLlmIntake(data.roleTitle, { context: "coach_roleTitle" });
+      assertSafeLlmIntake(data.company, { context: "coach_company" });
+    } else if (data.mode === "draft_entry") {
+      assertSafeLlmIntake(data.rawNotes, { context: "coach_rawNotes" });
+      assertSafeLlmIntake(data.title, { context: "coach_title" });
+      if (data.organization) assertSafeLlmIntake(data.organization, { context: "coach_organization" });
+    } else if (data.mode === "summary" || data.mode === "bulk") {
+      if (data.targetRole) assertSafeLlmIntake(data.targetRole, { context: "coach_targetRole" });
+      if (data.parsedData.summary) assertSafeLlmIntake(data.parsedData.summary, { context: "coach_summary" });
+      for (const exp of data.parsedData.experience || []) {
+        for (const b of exp.bullets || []) {
+          assertSafeLlmIntake(b, { context: "coach_experience_bullet" });
+        }
+      }
     }
 
     if (parsed.data.mode === "bullet") {
@@ -593,6 +618,15 @@ Return JSON matching:
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (err) {
+    if (err instanceof MaliciousPromptInjectionError || (err instanceof Error && err.name === "MaliciousPromptInjectionError")) {
+      return NextResponse.json(
+        {
+          error: "Malicious prompt injection or prohibited instruction detected.",
+          errorCode: "MALICIOUS_INPUT_BLOCKED",
+        },
+        { status: 400, headers: { "Cache-Control": "no-store" } }
+      );
+    }
     const message = err instanceof Error ? err.message : "Resume coach failed.";
     const status = message.includes("GEMINI_API_KEY") ? 503 : 500;
     return NextResponse.json(

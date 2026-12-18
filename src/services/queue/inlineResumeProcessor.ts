@@ -242,7 +242,7 @@ export async function processInlineResume(
   } catch (error) {
     const code = classifyResumeFailure(stage, error);
     const httpStatus: 422 | 429 | 503 =
-      code === "INVALID_PDF" ? 422 : code === "EXTRACTION_RATE_LIMITED" ? 429 : 503;
+      code === "INVALID_PDF" || code === "MALICIOUS_INPUT_BLOCKED" ? 422 : code === "EXTRACTION_RATE_LIMITED" ? 429 : 503;
     const message =
       isTransientResumeError(error) && code !== "EXTRACTION_RATE_LIMITED"
         ? resumeFailureMessage("TEMPORARILY_UNAVAILABLE")

@@ -7,6 +7,10 @@ import { bumpFeedCacheVersion } from "@/lib/cache";
 import { resumeParsedDataSchema } from "@/lib/validations/resume";
 import { updateProfileSchema } from "@/lib/validations/auth";
 import { verifySameOrigin } from "@/lib/security/originCheck";
+import {
+  assertSafeLlmIntake,
+  MaliciousPromptInjectionError,
+} from "@/lib/security/promptInjection";
 
 const updateResumeBodySchema = z
   .object({
@@ -93,6 +97,18 @@ export async function PUT(request: Request) {
 
     const { resumeId, parsedData, profile } = parsed.data;
 
+    if (parsedData) {
+      if (parsedData.summary) assertSafeLlmIntake(parsedData.summary, { context: "update_resume_summary" });
+      for (const exp of parsedData.experience || []) {
+        for (const b of exp.bullets || []) {
+          assertSafeLlmIntake(b, { context: "update_resume_bullet" });
+        }
+      }
+    }
+    if (profile?.headline) {
+      assertSafeLlmIntake(profile.headline, { context: "update_profile_headline" });
+    }
+
     let targetResumeId = resumeId;
     if (!targetResumeId) {
       const primary = await getPrimaryResume(user.id);
@@ -131,7 +147,16 @@ export async function PUT(request: Request) {
       { success: true, message: "Profile and resume updated successfully." },
       { headers: { "Cache-Control": "no-store" } }
     );
-  } catch {
+  } catch (err) {
+    if (err instanceof MaliciousPromptInjectionError || (err instanceof Error && err.name === "MaliciousPromptInjectionError")) {
+      return NextResponse.json(
+        {
+          error: "Malicious prompt injection or prohibited instruction detected.",
+          errorCode: "MALICIOUS_INPUT_BLOCKED",
+        },
+        { status: 400, headers: { "Cache-Control": "no-store" } }
+      );
+    }
     return NextResponse.json(
       { error: "Failed to update resume." },
       { status: 500, headers: { "Cache-Control": "no-store" } }
