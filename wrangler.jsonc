@@ -16,9 +16,6 @@
       "0 9 * * 1"
     ]
   },
-  "vars": {
-    "CRON_SECRET": "${CRON_SECRET}"
-  },
   "assets": {
     "binding": "ASSETS",
     "bucket_name": "huntdeck-assets-dev"
