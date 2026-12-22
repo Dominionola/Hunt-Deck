@@ -3,8 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
     "build": "next build",
+    "dev": "next dev",
     "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
     "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
     "start": "next start",
@@ -18,7 +18,9 @@
     "worker:health": "tsx scripts/check-worker-health.ts",
     "jobs:discover": "tsx scripts/discover-career-pages.ts",
     "catalog:refresh": "node scripts/refresh-role-catalog.mjs",
-    "catalog:check": "node scripts/refresh-role-catalog.mjs --check"
+    "catalog:check": "node scripts/refresh-role-catalog.mjs --check",
+    "upload": "opennextjs-cloudflare build && opennextjs-cloudflare upload",
+    "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.3.0",
@@ -61,6 +63,7 @@
   },
   "devDependencies": {
     "@21st-dev/cli": "^1.16.1",
+    "@opennextjs/cloudflare": "^1.21.2",
     "@playwright/test": "^1.65.2",
     "@tailwindcss/postcss": "^4",
     "@types/ioredis": "^4.28.10",
@@ -68,7 +71,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/three": "^0.185.0",
-    "@opennextjs/cloudflare": "^1.21.1",
+    "cf": "^1.3.0",
     "eslint": "^9",
     "eslint-config-next": "16.5.3",
     "prisma": "^6.19.3",

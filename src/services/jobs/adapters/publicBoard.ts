@@ -1,6 +1,16 @@
 import { z } from "zod";
 import { ingestionSourceSchema, type IngestionSource } from "@/lib/validations/jobIngestion";
 import { fetchRecruiteeBoard, fetchSmartRecruitersBoard, fetchWorkableBoard } from "./internationalAtsAdapters";
+import {
+  enrichWorkdayJobs,
+  fetchWorkdaySearchPage,
+  normalizeWorkdayJobEntry,
+  parseWorkdayBoard,
+  WORKDAY_SEARCH_LIMIT,
+  type WorkdayNormalizedEntry,
+} from "./workdayAdapter";
+import { fetchGetroBatch } from "./getroAdapter";
+import { fetchConsiderBatch } from "./considerAdapter";
 import type { RawIngestedJob } from "./types";
 
 const httpsUrl = z.string().url().refine((url) => new URL(url).protocol === "https:");
@@ -92,6 +102,79 @@ export function plainJobText(text: string) {
 /** Each bounded batch exposes its next offset; callers must not treat offsets as a stable snapshot. */
 export async function fetchPublicBoard(input: IngestionSource, fetcher = fetch, startOffset = 0) {
   const source = ingestionSourceSchema.parse(input);
+  if (source.platform === "WORKDAY") {
+    if (!Number.isSafeInteger(startOffset) || startOffset < 0 || startOffset > 10000 || startOffset % 200 !== 0) {
+      throw new BoardRequestError(false);
+    }
+    const board = parseWorkdayBoard(source.board);
+    if (!board) throw new BoardRequestError(false);
+    const entries: unknown[] = [];
+    let total = 0;
+    for (let offset = startOffset; offset < startOffset + 200; offset += WORKDAY_SEARCH_LIMIT) {
+      let page: { total: number; postings: unknown[] };
+      try {
+        page = await fetchWorkdaySearchPage(board, offset, fetcher);
+      } catch (error) {
+        throw error instanceof BoardRequestError ? error : new BoardRequestError(true);
+      }
+      total = page.total;
+      entries.push(...page.postings);
+      if (offset + WORKDAY_SEARCH_LIMIT >= total) break;
+      if (page.postings.length < WORKDAY_SEARCH_LIMIT) break;
+    }
+    const normalized: WorkdayNormalizedEntry[] = [];
+    let invalid = 0;
+    const seenIds = new Set<string>();
+    for (const entry of entries.slice(0, 200)) {
+      const result = normalizeWorkdayJobEntry(entry, board);
+      if (!result || !result.job.externalJobId) { invalid++; continue; }
+      if (seenIds.has(result.job.externalJobId)) throw new BoardRequestError(true);
+      seenIds.add(result.job.externalJobId);
+      normalized.push(result);
+    }
+    const jobs = await enrichWorkdayJobs(normalized, board, fetcher);
+    const incomplete = total > startOffset + 200;
+    return {
+      fetched: entries.length,
+      selected: entries.length,
+      invalid,
+      jobs,
+      incomplete,
+      nextOffset: incomplete && startOffset < 10000 ? startOffset + 200 : null,
+    };
+  }
+  if (source.platform === "GETRO" || source.platform === "CONSIDER") {
+    // Multi-company aggregators: paginate newest-first in 200-job batches up to
+    // the shared 1,000-job cap, matching the Greenhouse/Lever/Ashby contract.
+    if (!Number.isSafeInteger(startOffset) || startOffset < 0 || startOffset > 10000 || startOffset % 200 !== 0) {
+      throw new BoardRequestError(false);
+    }
+    let jobs: RawIngestedJob[];
+    let total: number;
+    try {
+      if (source.platform === "GETRO") {
+        const batch = await fetchGetroBatch(source.board, startOffset, fetcher);
+        jobs = batch.jobs;
+        total = batch.count;
+      } else {
+        const batch = await fetchConsiderBatch(source.board, startOffset, fetcher);
+        jobs = batch.jobs;
+        total = batch.total;
+      }
+    } catch (error) {
+      throw error instanceof BoardRequestError ? error : new BoardRequestError(true);
+    }
+    const batch = jobs.slice(0, 200);
+    const incomplete = total > startOffset + 200;
+    return {
+      fetched: batch.length,
+      selected: batch.length,
+      invalid: 0,
+      jobs: batch,
+      incomplete,
+      nextOffset: incomplete && startOffset < 10000 ? startOffset + 200 : null,
+    };
+  }
   if (source.platform === "WORKABLE" || source.platform === "SMARTRECRUITERS" || source.platform === "RECRUITEE") {
     // These boards return a single page, so only the first batch is valid.
     if (startOffset !== 0) throw new BoardRequestError(false);

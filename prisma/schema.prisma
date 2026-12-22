@@ -34,6 +34,8 @@ enum AtsPlatform {
   SMARTRECRUITERS
   RECRUITEE
   WORKDAY
+  GETRO
+  CONSIDER
   OTHER
 }
 

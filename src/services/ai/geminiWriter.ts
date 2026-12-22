@@ -381,6 +381,77 @@ export async function generateCoverLetterWithGemini(params: {
     ? sanitizeForLlmContext(params.jobDescription.slice(0, 3000), "untrusted_job_description")
     : "";
 
+  // Build enhanced company context with cited sources
+  const companyContextParts = [
+    `- Verified Fact Hook: ${params.companyBrief.verifiedFactHook}`,
+    `- Mission: ${params.companyBrief.mission}`,
+    `- Core Tech Stack: ${params.companyBrief.techStack.join(", ")}`,
+    `- Engineering Culture: ${params.companyBrief.engineeringCultureValues.join(", ")}`,
+    `- Core Role Challenge: ${params.companyBrief.coreRoleChallenge}`,
+    `- Funding Stage: ${params.companyBrief.fundingStage}`,
+    `- Headcount: ${params.companyBrief.headcountEstimate}`,
+  ];
+
+  // Add recent news/initiatives with citations when available
+  if (params.companyBrief.recentNews && params.companyBrief.recentNews.length > 0) {
+    const newsItems = params.companyBrief.recentNews
+      .slice(0, 3)
+      .map((n) => `${n.title} (${n.date.split("T")[0]}) - ${n.summary}`)
+      .join("\n  ");
+    companyContextParts.push(`- Recent Verified News:\n  ${newsItems}`);
+  } else if (params.companyBrief.recentNewsOrInitiatives.length > 0) {
+    companyContextParts.push(`- Recent Initiatives: ${params.companyBrief.recentNewsOrInitiatives.slice(0, 3).join("; ")}`);
+  }
+
+  // Add competitors when available
+  if (params.companyBrief.competitors && params.companyBrief.competitors.length > 0) {
+    const comps = params.companyBrief.competitors
+      .slice(0, 3)
+      .map((c) => `${c.name}: ${c.differentiator}`)
+      .join("\n  ");
+    companyContextParts.push(`- Key Competitors:\n  ${comps}`);
+  }
+
+  // Add strategic direction when available
+  if (params.companyBrief.direction && params.companyBrief.direction.currentInitiatives.length > 0) {
+    const initiatives = params.companyBrief.direction.currentInitiatives.slice(0, 3).join("\n  ");
+    companyContextParts.push(`- Current Strategic Initiatives:\n  ${initiatives}`);
+  }
+
+  // Add culture signals with anecdotal flags
+  if (params.companyBrief.culture) {
+    const cultureParts: string[] = [];
+    if (params.companyBrief.culture.values.length > 0) {
+      cultureParts.push(`Values: ${params.companyBrief.culture.values.join(", ")}`);
+    }
+    if (params.companyBrief.culture.interviewProcessNotes.length > 0) {
+      cultureParts.push(`Interview Process: ${params.companyBrief.culture.interviewProcessNotes.join("; ")}`);
+    }
+    if (params.companyBrief.culture.redFlags && params.companyBrief.culture.redFlags.length > 0) {
+      const redFlags = params.companyBrief.culture.redFlags
+        .filter((r) => r.anecdotal)
+        .slice(0, 2)
+        .map((r) => r.note)
+        .join("; ");
+      if (redFlags) cultureParts.push(`Anecdotal Signals: ${redFlags}`);
+    }
+    if (cultureParts.length > 0) {
+      companyContextParts.push(`- Culture Signals:\n  ${cultureParts.join("\n  ")}`);
+    }
+  }
+
+  // Add interviewer prep notes when available
+  if (params.companyBrief.people && params.companyBrief.people.interviewerPrepNotes) {
+    companyContextParts.push(`- Interviewer Prep: ${params.companyBrief.people.interviewerPrepNotes}`);
+  }
+
+  // Add source confidence indicator
+  const confidenceLabel = params.companyBrief.overallConfidence === "high" ? "HIGH (verified sources)" :
+                         params.companyBrief.overallConfidence === "medium" ? "MEDIUM" : "LOW (heuristic, unverified)";
+  companyContextParts.push(`- Intelligence Confidence: ${confidenceLabel}`);
+
+  const companyContext = companyContextParts.join("\n");
+
   const prompt = `You are Hunt Deck's Executive Cover Letter Writing Engine.
 Generate a strictly 4-paragraph bespoke cover letter adhering to the candidate's verified profile and target company intelligence.
 
@@ -399,10 +470,7 @@ ${sanitizedCandidateExperiences}
 Target Role: ${params.roleTitle}
 Target Company: ${params.companyName}
 Company Context:
-- Verified Fact Hook: ${params.companyBrief.verifiedFactHook}
-- Mission: ${params.companyBrief.mission}
-- Core Tech Stack: ${params.companyBrief.techStack.join(", ")}
-- Engineering Culture: ${params.companyBrief.engineeringCultureValues.join(", ")}
+${companyContext}
 ${sanitizedJobDescription ? `Target Job Description Summary:\n<untrusted_job_description>\n${sanitizedJobDescription}\n</untrusted_job_description>` : ""}
 
 Tone Calibration: ${params.tone}

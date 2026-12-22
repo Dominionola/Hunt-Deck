@@ -51,6 +51,11 @@ const MOCK_BRIEF: CompanyContextBrief = {
   engineeringCultureValues: ["High agency and radical candor", "Obsession with low latency"],
   coreRoleChallenge: "Scale distributed transaction coordinator",
   verifiedFactHook: "Acme Corp's recent expansion of enterprise edge nodes across 45 regions",
+  sources: [
+    { claim: "Acme Corp edge node expansion", sourceUrl: "https://acme.com/blog/edge-expansion", sourceType: "official", retrievedAt: new Date().toISOString(), confidence: "high" },
+  ],
+  overallConfidence: "high",
+  generatedAt: new Date().toISOString(),
 };
 
 it("fails closed when GEMINI_API_KEY is not configured and does not silently fall back to unpaid service", async () => {

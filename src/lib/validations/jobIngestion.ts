@@ -1,9 +1,33 @@
 import { z } from "zod";
 
-export const ingestionSourceSchema = z.object({
-  platform: z.enum(["GREENHOUSE", "LEVER", "ASHBY", "WORKABLE", "SMARTRECRUITERS", "RECRUITEE"]),
-  board: z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9_-]{0,79}$/),
-}).strict();
+const BOARD_SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,79}$/;
+const WORKDAY_BOARD_RE = /^[a-z0-9-]+\.wd\d+\.myworkdayjobs\.com\/[a-z0-9_-]{1,80}$/;
+const VC_HOST_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
+
+export const ingestionSourceSchema = z
+  .object({
+    platform: z.enum(["GREENHOUSE", "LEVER", "ASHBY", "WORKABLE", "SMARTRECRUITERS", "RECRUITEE", "WORKDAY", "GETRO", "CONSIDER"]),
+    board: z.string().trim().toLowerCase().min(1).max(200),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    const valid = value.platform === "WORKDAY"
+      ? WORKDAY_BOARD_RE.test(value.board)
+      : value.platform === "GETRO" || value.platform === "CONSIDER"
+        ? VC_HOST_RE.test(value.board) && !/^\d+(\.\d+){3}$/.test(value.board)
+        : BOARD_SLUG_RE.test(value.board);
+    if (!valid) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["board"],
+        message: value.platform === "WORKDAY"
+          ? "Workday board must be <tenant>.wd<n>.myworkdayjobs.com/<site>"
+          : value.platform === "GETRO" || value.platform === "CONSIDER"
+            ? "Board must be a public hostname (e.g. jobs.accel.com)"
+            : "Board must be a lower-case alphanumeric slug",
+      });
+    }
+  });
 export const ingestionRequestSchema = z.object({
   sources: z.array(ingestionSourceSchema).min(1).max(5),
 }).strict().transform(({ sources }) => ({ sources: [...new Map(sources.map((s) => [`${s.platform}:${s.board}`, s])).values()]

@@ -12,10 +12,18 @@ import {
   Newspaper,
   Compass,
   Cpu,
+  UsersThree,
+  Lightbulb,
+  Globe,
+  ChatTeardrop,
+  ShieldCheck,
+  LinkSimple,
+  Calendar,
+  Tag,
 } from "@phosphor-icons/react";
 import { RiRefreshLine } from "@remixicon/react";
 import type { TailorTargetJob } from "../types";
-import type { CompanyContextBrief } from "@/services/ai/companyResearchService";
+import type { CompanyContextBrief, CitedClaim } from "@/services/ai/companyResearchService";
 import type { PreApplyEvaluation } from "@/services/matching/preApplyEvaluator";
 import { Chip } from "@/components/base/badges/chip";
 import { Button } from "@/components/base/buttons/button";
@@ -37,6 +45,36 @@ interface JobIntelligencePaneProps {
   preApply?: PreApplyEvaluation;
 }
 
+function renderSources(sources: CitedClaim[] | undefined) {
+  if (!sources || sources.length === 0) return null;
+  const verifiedSources = sources.filter(s => s.sourceType !== "heuristic" && s.confidence !== "low");
+  if (verifiedSources.length === 0) return null;
+  
+  return (
+    <details className="mt-2">
+      <summary className="text-[10px] text-[#5B6478] cursor-pointer hover:text-[#2D5F8A] flex items-center gap-1">
+        <LinkSimple size={11} />
+        <span>Sources ({verifiedSources.length})</span>
+      </summary>
+      <ul className="mt-1.5 space-y-1 text-[10px] text-[#5B6478] list-disc list-inside pl-2">
+        {verifiedSources.map((src, idx) => (
+          <li key={idx} className="leading-snug">
+            <a href={src.sourceUrl} target="_blank" rel="noopener noreferrer" className="hover:underline">
+              {src.claim}
+            </a>
+            <span className="ml-1 px-1 py-0.5 text-[9px] bg-[#FAF7F0] border border-[#E5E1D8] rounded capitalize">
+              {src.sourceType}
+            </span>
+            <span className="ml-1 px-1 py-0.5 text-[9px] bg-[#FAF7F0] border border-[#E5E1D8] rounded capitalize">
+              {src.confidence}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 export function JobIntelligencePane({
   currentJob,
   availableJobs,
@@ -46,7 +84,7 @@ export function JobIntelligencePane({
   onApproveGapSkill,
   preApply,
 }: JobIntelligencePaneProps) {
-  const [activeTab, setActiveTab] = useState<"decomposition" | "intelligence" | "contacts">("decomposition");
+  const [activeTab, setActiveTab] = useState<"decomposition" | "intelligence" | "competitors" | "direction" | "news" | "culture" | "people" | "contacts">("decomposition");
   const [isSelectorOpen, setIsSelectorOpen] = useState(false);
   const selectableJobs =
     availableJobs && availableJobs.length > 0
@@ -160,7 +198,7 @@ export function JobIntelligencePane({
       {/* Secondary Tab Switcher: JD Decomposition vs Pre-Gen Intelligence vs Contacts */}
       <Tabs
         selectedKey={activeTab}
-        onSelectionChange={(key) => setActiveTab(key as "decomposition" | "intelligence" | "contacts")}
+        onSelectionChange={(key) => setActiveTab(key as "decomposition" | "intelligence" | "competitors" | "direction" | "news" | "culture" | "people" | "contacts")}
       >
         <div className="max-w-full overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <TabList aria-label="Target job details" className="w-max sm:w-auto">
@@ -168,10 +206,25 @@ export function JobIntelligencePane({
               JD Decomposition &amp; Keywords
             </Tab>
             <Tab id="intelligence" className="min-h-11 shrink-0">
-              Company Context Brief
+              Company Overview
+            </Tab>
+            <Tab id="competitors" className="min-h-11 shrink-0">
+              Competitors
+            </Tab>
+            <Tab id="direction" className="min-h-11 shrink-0">
+              Strategy
+            </Tab>
+            <Tab id="news" className="min-h-11 shrink-0">
+              Recent News
+            </Tab>
+            <Tab id="culture" className="min-h-11 shrink-0">
+              Culture
+            </Tab>
+            <Tab id="people" className="min-h-11 shrink-0">
+              People
             </Tab>
             <Tab id="contacts" className="min-h-11 shrink-0">
-              Key Contacts &amp; Outreach
+              Contacts
             </Tab>
           </TabList>
         </div>
@@ -321,7 +374,7 @@ export function JobIntelligencePane({
           </div>
         </TabPanel>
 
-        {/* Tab 2: Company Intelligence Brief */}
+        {/* Tab 2: Company Overview */}
         <TabPanel id="intelligence">
           <div className="flex flex-col gap-3 text-xs">
             <div className="p-3 bg-white border border-[#E5E1D8] rounded-xl flex flex-col gap-2">
@@ -343,6 +396,24 @@ export function JobIntelligencePane({
               </div>
             </div>
 
+            {/* Company Basics */}
+            {companyBrief.basics && (
+              <div className="p-3 bg-white border border-[#E5E1D8] rounded-xl">
+                <div className="flex items-center gap-1.5 font-bold text-[#16213A] mb-2">
+                  <Globe size={14} className="text-[#2D5F8A]" />
+                  <span>Company Basics</span>
+                </div>
+                <div className="space-y-1.5 text-[11px] text-[#5B6478]">
+                  <div><span className="font-medium text-[#16213A]">What they do:</span> {companyBrief.basics.whatTheyDo}</div>
+                  <div><span className="font-medium text-[#16213A]">Industry:</span> {companyBrief.basics.industry}</div>
+                  {companyBrief.basics.founded && <div><span className="font-medium text-[#16213A]">Founded:</span> {companyBrief.basics.founded}</div>}
+                  {companyBrief.basics.hq && <div><span className="font-medium text-[#16213A]">HQ:</span> {companyBrief.basics.hq}</div>}
+                  {companyBrief.basics.ceo && <div><span className="font-medium text-[#16213A]">CEO:</span> {companyBrief.basics.ceo}</div>}
+                </div>
+                {renderSources(companyBrief.basics.sources)}
+              </div>
+            )}
+
             {/* Verified Fact Hook for Cover Letter */}
             <div className="p-3 bg-[#EDF3F7] border border-[#2D5F8A]/20 rounded-xl">
               <div className="flex items-center gap-1.5 font-bold text-[#2D5F8A] mb-1">
@@ -353,26 +424,387 @@ export function JobIntelligencePane({
                 &quot;{companyBrief.verifiedFactHook}&quot;
               </p>
               <div className="text-[10px] text-[#5B6478] mt-1">
-                Pre-computed from recent engineering releases & verified press milestones.
+                {companyBrief.overallConfidence === "high" 
+                  ? "Pre-computed from recent engineering releases & verified press milestones."
+                  : "Suggested talking point (unverified — no cited sources available)"}
               </div>
             </div>
 
-            {/* Recent Engineering Initiatives */}
+            {/* Tech Stack */}
             <div className="p-3 bg-white border border-[#E5E1D8] rounded-xl">
               <div className="flex items-center gap-1.5 font-bold text-[#16213A] mb-2">
                 <Cpu size={14} className="text-[#2D5F8A]" />
-                <span>Recent Technical Initiatives</span>
+                <span>Core Tech Stack</span>
               </div>
-              <ul className="space-y-1.5 text-[11px] text-[#5B6478] list-disc list-inside">
-                {companyBrief.recentNewsOrInitiatives.map((item, idx) => (
-                  <li key={idx} className="leading-snug">{item}</li>
+              <div className="flex flex-wrap gap-1.5">
+                {companyBrief.techStack.map((tech, idx) => (
+                  <Chip key={idx} variant="caption" color="blue">{tech}</Chip>
                 ))}
-              </ul>
+              </div>
+            </div>
+
+            {/* Engineering Culture Values */}
+            <div className="p-3 bg-white border border-[#E5E1D8] rounded-xl">
+              <div className="flex items-center gap-1.5 font-bold text-[#16213A] mb-2">
+                <Lightbulb size={14} className="text-[#2D5F8A]" />
+                <span>Engineering Culture Values</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {companyBrief.engineeringCultureValues.map((val, idx) => (
+                  <Chip key={idx} variant="caption" color="lime">{val}</Chip>
+                ))}
+              </div>
+            </div>
+
+            {/* Core Role Challenge */}
+            <div className="p-3 bg-white border border-[#E5E1D8] rounded-xl">
+              <div className="flex items-center gap-1.5 font-bold text-[#16213A] mb-1">
+                <ShieldCheck size={14} className="text-[#2D5F8A]" />
+                <span>Core Role Challenge</span>
+              </div>
+              <p className="text-[11px] text-[#5B6478] leading-relaxed">{companyBrief.coreRoleChallenge}</p>
+            </div>
+
+            {/* Intelligence Confidence & Sources */}
+            <div className="p-3 bg-[#FAF7F0] border border-[#E5E1D8] rounded-xl">
+              <div className="flex items-center gap-1.5 font-bold text-[#16213A] mb-2">
+                <Tag size={14} className="text-[#2D5F8A]" />
+                <span>Intelligence Confidence</span>
+              </div>
+              <div className="flex items-center gap-2 mb-2">
+                <Chip variant="caption" color={
+                  companyBrief.overallConfidence === "high" ? "lime" :
+                  companyBrief.overallConfidence === "medium" ? "blue" : "yellow"
+                }>
+                  {companyBrief.overallConfidence.toUpperCase()}
+                </Chip>
+                <span className="text-[11px] text-[#5B6478]">
+                  {companyBrief.overallConfidence === "high" ? "Cited from official/news sources" :
+                   companyBrief.overallConfidence === "medium" ? "Partially verified" : "Heuristic synthesis (no verified sources)"}
+                </span>
+              </div>
+              <div className="text-[10px] text-[#5B6478]">
+                Generated: {new Date(companyBrief.generatedAt).toLocaleDateString()}
+              </div>
+              {renderSources(companyBrief.sources)}
             </div>
           </div>
         </TabPanel>
 
-        {/* Tab 3: Key Contacts & Outreach */}
+        {/* Tab 3: Competitors */}
+        <TabPanel id="competitors">
+          <div className="flex flex-col gap-3 text-xs">
+            {companyBrief.competitors && companyBrief.competitors.length > 0 ? (
+              <>
+                <div className="p-3 bg-white border border-[#E5E1D8] rounded-xl">
+                  <div className="flex items-center gap-1.5 font-bold text-[#16213A] mb-2">
+                    <UsersThree size={14} className="text-[#2D5F8A]" />
+                    <span>Key Competitors</span>
+                  </div>
+                  <p className="text-[11px] text-[#5B6478] mb-3">
+                    Understanding the competitive landscape helps you position your experience against what the company is solving for.
+                  </p>
+                  <div className="space-y-3">
+                    {companyBrief.competitors.map((comp, idx) => (
+                      <div key={idx} className="p-3 bg-[#FAF7F0] border border-[#E5E1D8] rounded-lg">
+                        <div className="flex items-start gap-2">
+                          <div className="w-2 h-2 rounded-full bg-[#2D5F8A] mt-2 shrink-0" />
+                          <div className="flex-1">
+                            <div className="font-semibold text-[#16213A]">{comp.name}</div>
+                            <div className="text-[11px] text-[#5B6478] mt-0.5">{comp.differentiator}</div>
+                          </div>
+                        </div>
+                        {renderSources(comp.sources)}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="p-4 bg-[#FAF7F0] border border-[#E5E1D8] rounded-xl text-center">
+                <UsersThree size={24} className="text-[#5B6478] mx-auto mb-2" />
+                <p className="text-[#5B6478]">No competitor intelligence available for this company.</p>
+                <p className="text-[10px] text-[#5B6478] mt-1">Add this company to the known company database for competitor data.</p>
+              </div>
+            )}
+          </div>
+        </TabPanel>
+
+        {/* Tab 4: Strategic Direction */}
+        <TabPanel id="direction">
+          <div className="flex flex-col gap-3 text-xs">
+            {companyBrief.direction && (companyBrief.direction.strategy5Year.length > 0 || companyBrief.direction.currentInitiatives.length > 0) ? (
+              <>
+                {companyBrief.direction.strategy5Year.length > 0 && (
+                  <div className="p-3 bg-white border border-[#E5E1D8] rounded-xl">
+                    <div className="flex items-center gap-1.5 font-bold text-[#16213A] mb-2">
+                      <Lightbulb size={14} className="text-[#2D5F8A]" />
+                      <span>5-Year Strategy</span>
+                    </div>
+                    <ul className="space-y-1.5 text-[11px] text-[#5B6478] list-disc list-inside">
+                      {companyBrief.direction.strategy5Year.map((item, idx) => (
+                        <li key={idx} className="leading-snug">{item}</li>
+                      ))}
+                    </ul>
+                    {renderSources(companyBrief.direction.sources)}
+                  </div>
+                )}
+
+                {companyBrief.direction.currentInitiatives.length > 0 && (
+                  <div className="p-3 bg-white border border-[#E5E1D8] rounded-xl">
+                    <div className="flex items-center gap-1.5 font-bold text-[#16213A] mb-2">
+                      <Cpu size={14} className="text-[#2D5F8A]" />
+                      <span>Current Initiatives</span>
+                    </div>
+                    <ul className="space-y-1.5 text-[11px] text-[#5B6478] list-disc list-inside">
+                      {companyBrief.direction.currentInitiatives.map((item, idx) => (
+                        <li key={idx} className="leading-snug">{item}</li>
+                      ))}
+                    </ul>
+                    {renderSources(companyBrief.direction.sources)}
+                  </div>
+                )}
+
+                {companyBrief.direction.specialisms.length > 0 && (
+                  <div className="p-3 bg-white border border-[#E5E1D8] rounded-xl">
+                    <div className="flex items-center gap-1.5 font-bold text-[#16213A] mb-2">
+                      <Tag size={14} className="text-[#2D5F8A]" />
+                      <span>Technical Specialisms</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {companyBrief.direction.specialisms.map((spec, idx) => (
+                        <Chip key={idx} variant="caption" color="purple">{spec}</Chip>
+                      ))}
+                    </div>
+                    {renderSources(companyBrief.direction.sources)}
+                  </div>
+                )}
+
+                {companyBrief.direction.caseStudies.length > 0 && (
+                  <div className="p-3 bg-white border border-[#E5E1D8] rounded-xl">
+                    <div className="flex items-center gap-1.5 font-bold text-[#16213A] mb-2">
+                      <ChatTeardrop size={14} className="text-[#2D5F8A]" />
+                      <span>Notable Case Studies</span>
+                    </div>
+                    <ul className="space-y-1.5 text-[11px] text-[#5B6478] list-disc list-inside">
+                      {companyBrief.direction.caseStudies.map((item, idx) => (
+                        <li key={idx} className="leading-snug">{item}</li>
+                      ))}
+                    </ul>
+                    {renderSources(companyBrief.direction.sources)}
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="p-4 bg-[#FAF7F0] border border-[#E5E1D8] rounded-xl text-center">
+                <Lightbulb size={24} className="text-[#5B6478] mx-auto mb-2" />
+                <p className="text-[#5B6478]">No strategic direction intelligence available for this company.</p>
+                <p className="text-[10px] text-[#5B6478] mt-1">Add this company to the known company database for strategy data.</p>
+              </div>
+            )}
+          </div>
+        </TabPanel>
+
+        {/* Tab 5: Recent News */}
+        <TabPanel id="news">
+          <div className="flex flex-col gap-3 text-xs">
+            {companyBrief.recentNews && companyBrief.recentNews.length > 0 ? (
+              <>
+                <div className="p-3 bg-white border border-[#E5E1D8] rounded-xl">
+                  <div className="flex items-center gap-1.5 font-bold text-[#16213A] mb-2">
+                    <Newspaper size={14} className="text-[#2D5F8A]" />
+                    <span>Recent Verified News</span>
+                  </div>
+                  <div className="space-y-3">
+                    {companyBrief.recentNews.map((news, idx) => (
+                      <div key={idx} className="p-3 bg-[#FAF7F0] border border-[#E5E1D8] rounded-lg">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex-1">
+                            <div className="font-semibold text-[#16213A]">{news.title}</div>
+                            <div className="text-[10px] text-[#5B6478] mt-0.5">
+                              <span className="font-medium">{news.source}</span> • {new Date(news.date).toLocaleDateString()}
+                            </div>
+                            <div className="text-[11px] text-[#5B6478] mt-1">{news.summary}</div>
+                            <a href={news.url} target="_blank" rel="noopener noreferrer" className="text-[10px] text-[#2D5F8A] hover:underline mt-1 inline-block">
+                              Read full article →
+                            </a>
+                          </div>
+                          <Chip variant="caption" color={
+                            news.sentiment === "positive" ? "lime" :
+                            news.sentiment === "risk" ? "rose" : "cyan"
+                          }>
+                            {news.sentiment}
+                          </Chip>
+                        </div>
+                        {renderSources(news.sources)}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="p-4 bg-[#FAF7F0] border border-[#E5E1D8] rounded-xl text-center">
+                <Newspaper size={24} className="text-[#5B6478] mx-auto mb-2" />
+                <p className="text-[#5B6478]">No recent verified news available for this company.</p>
+                <p className="text-[10px] text-[#5B6478] mt-1">Add this company to the known company database for news data.</p>
+              </div>
+            )}
+            
+            {/* Fallback to recentNewsOrInitiatives if no structured news */}
+            {(!companyBrief.recentNews || companyBrief.recentNews.length === 0) && companyBrief.recentNewsOrInitiatives.length > 0 && (
+              <div className="p-3 bg-white border border-[#E5E1D8] rounded-xl">
+                <div className="flex items-center gap-1.5 font-bold text-[#16213A] mb-2">
+                  <Cpu size={14} className="text-[#2D5F8A]" />
+                  <span>Recent Initiatives (Unverified)</span>
+                </div>
+                <ul className="space-y-1.5 text-[11px] text-[#5B6478] list-disc list-inside">
+                  {companyBrief.recentNewsOrInitiatives.map((item, idx) => (
+                    <li key={idx} className="leading-snug">{item}</li>
+                  ))}
+                </ul>
+                <div className="text-[10px] text-amber-700 mt-2">
+                  ⚠ These items are from heuristic synthesis and lack source citations.
+                </div>
+              </div>
+            )}
+          </div>
+        </TabPanel>
+
+        {/* Tab 6: Culture */}
+        <TabPanel id="culture">
+          <div className="flex flex-col gap-3 text-xs">
+            {companyBrief.culture ? (
+              <>
+                {companyBrief.culture.values.length > 0 && (
+                  <div className="p-3 bg-white border border-[#E5E1D8] rounded-xl">
+                    <div className="flex items-center gap-1.5 font-bold text-[#16213A] mb-2">
+                      <Lightbulb size={14} className="text-[#2D5F8A]" />
+                      <span>Core Values</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {companyBrief.culture.values.map((val, idx) => (
+                        <Chip key={idx} variant="caption" color="lime">{val}</Chip>
+                      ))}
+                    </div>
+                    {renderSources(companyBrief.culture.sources)}
+                  </div>
+                )}
+
+                {companyBrief.culture.interviewProcessNotes.length > 0 && (
+                  <div className="p-3 bg-white border border-[#E5E1D8] rounded-xl">
+                    <div className="flex items-center gap-1.5 font-bold text-[#16213A] mb-2">
+                      <ChatTeardrop size={14} className="text-[#2D5F8A]" />
+                      <span>Interview Process</span>
+                    </div>
+                    <ul className="space-y-1.5 text-[11px] text-[#5B6478] list-disc list-inside">
+                      {companyBrief.culture.interviewProcessNotes.map((note, idx) => (
+                        <li key={idx} className="leading-snug">{note}</li>
+                      ))}
+                    </ul>
+                    {renderSources(companyBrief.culture.sources)}
+                  </div>
+                )}
+
+                {companyBrief.culture.dressNorms && (
+                  <div className="p-3 bg-white border border-[#E5E1D8] rounded-xl">
+                    <div className="flex items-center gap-1.5 font-bold text-[#16213A] mb-1">
+                      <Calendar size={14} className="text-[#2D5F8A]" />
+                      <span>Dress Norms</span>
+                    </div>
+                    <p className="text-[11px] text-[#5B6478]">{companyBrief.culture.dressNorms}</p>
+                  </div>
+                )}
+
+                {companyBrief.culture.redFlags && companyBrief.culture.redFlags.length > 0 && (
+                  <div className="p-3 bg-amber-50/60 border border-amber-200 rounded-xl">
+                    <div className="flex items-center gap-1.5 font-bold text-amber-900 mb-2">
+                      <WarningCircle size={14} weight="fill" className="text-amber-700" />
+                      <span>Anecdotal Culture Signals</span>
+                    </div>
+                    <p className="text-[11px] text-amber-800 mb-2">
+                      These signals are anecdotal and may not reflect current reality. Verify during interviews.
+                    </p>
+                    <ul className="space-y-1.5 text-[11px] text-amber-800 list-disc list-inside">
+                      {companyBrief.culture.redFlags.map((flag, idx) => (
+                        <li key={idx} className="leading-snug">
+                          {flag.note} {flag.anecdotal && <span className="text-[9px] ml-1 px-1 bg-amber-200 text-amber-900 rounded">anecdotal</span>}
+                        </li>
+                      ))}
+                    </ul>
+                    {renderSources(companyBrief.culture.sources)}
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="p-4 bg-[#FAF7F0] border border-[#E5E1D8] rounded-xl text-center">
+                <Lightbulb size={24} className="text-[#5B6478] mx-auto mb-2" />
+                <p className="text-[#5B6478]">No culture intelligence available for this company.</p>
+                <p className="text-[10px] text-[#5B6478] mt-1">Add this company to the known company database for culture data.</p>
+              </div>
+            )}
+          </div>
+        </TabPanel>
+
+        {/* Tab 7: People */}
+        <TabPanel id="people">
+          <div className="flex flex-col gap-3 text-xs">
+            {companyBrief.people ? (
+              <>
+                {companyBrief.people.hiringManagers && companyBrief.people.hiringManagers.length > 0 && (
+                  <div className="p-3 bg-white border border-[#E5E1D8] rounded-xl">
+                    <div className="flex items-center gap-1.5 font-bold text-[#16213A] mb-2">
+                      <UsersThree size={14} className="text-[#2D5F8A]" />
+                      <span>Hiring Managers & Leadership</span>
+                    </div>
+                    <div className="space-y-2">
+                      {companyBrief.people.hiringManagers.map((person, idx) => (
+                        <div key={idx} className="p-2.5 bg-[#FAF7F0] border border-[#E5E1D8] rounded-lg">
+                          <div className="flex items-center gap-2">
+                            <div className="font-semibold text-[#16213A]">{person.name}</div>
+                            <span className="text-[10px] px-1.5 py-0.2 bg-white border border-[#E5E1D8] rounded text-[#2D5F8A]">{person.role}</span>
+                          </div>
+                          {person.linkedinUrl && (
+                            <a href={person.linkedinUrl} target="_blank" rel="noopener noreferrer" className="text-[10px] text-[#2D5F8A] hover:underline mt-1 inline-block">
+                              LinkedIn →
+                            </a>
+                          )}
+                          {renderSources(person.sources)}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {companyBrief.people.interviewerPrepNotes && (
+                  <div className="p-3 bg-[#EDF3F7] border border-[#2D5F8A]/20 rounded-xl">
+                    <div className="flex items-center gap-1.5 font-bold text-[#2D5F8A] mb-1">
+                      <ShieldCheck size={14} />
+                      <span>Interviewer Prep Notes</span>
+                    </div>
+                    <p className="text-[11px] text-[#16213A] leading-relaxed">{companyBrief.people.interviewerPrepNotes}</p>
+                    {renderSources(companyBrief.people.sources)}
+                  </div>
+                )}
+
+                {(!companyBrief.people.hiringManagers || companyBrief.people.hiringManagers.length === 0) && !companyBrief.people.interviewerPrepNotes && (
+                  <div className="p-4 bg-[#FAF7F0] border border-[#E5E1D8] rounded-xl text-center">
+                    <UsersThree size={24} className="text-[#5B6478] mx-auto mb-2" />
+                    <p className="text-[#5B6478]">No people intelligence available for this company.</p>
+                    <p className="text-[10px] text-[#5B6478] mt-1">Add this company to the known company database for people data.</p>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="p-4 bg-[#FAF7F0] border border-[#E5E1D8] rounded-xl text-center">
+                <UsersThree size={24} className="text-[#5B6478] mx-auto mb-2" />
+                <p className="text-[#5B6478]">No people intelligence available for this company.</p>
+                <p className="text-[10px] text-[#5B6478] mt-1">Add this company to the known company database for people data.</p>
+              </div>
+            )}
+          </div>
+        </TabPanel>
+
+        {/* Tab 8: Key Contacts & Outreach */}
         <TabPanel id="contacts">
           <div className="flex flex-col gap-3">
             <CompanyContactsCard

@@ -22,6 +22,7 @@ import {
   stripHtmlToText,
 } from "@/services/jobs/externalJobExtractor";
 import { BoardRequestError, fetchPublicBoard } from "./publicBoard";
+import { extractVcPortfolioCards } from "./vcPortfolioCards";
 import type { RawIngestedJob } from "./types";
 
 export interface CuratedCareerPage {
@@ -50,11 +51,28 @@ export const CURATED_CAREER_PAGES: readonly CuratedCareerPage[] = [
     focus: "Academic Faculty, Engineering, Computing, Administration & Campus Operations",
     defaultLocation: "Isiokpo, Rivers State, Nigeria",
   },
+  {
+    id: "a16z-portfolio",
+    companyName: "a16z Portfolio Companies",
+    url: "https://jobs.a16z.com/jobs",
+    region: "Global (portfolio companies)",
+    focus: "All roles across a16z-backed startups (multi-company aggregator)",
+    defaultLocation: "",
+  },
+  {
+    id: "greylock-portfolio",
+    companyName: "Greylock Portfolio Companies",
+    url: "https://greylock.com/jobs/portfolio-jobs/",
+    region: "Global (portfolio companies)",
+    focus: "All roles across the Greylock portfolio (multi-company aggregator)",
+    defaultLocation: "",
+  },
 ];
 
 export type CareerPageExtractionStrategy =
   | "json-ld"
   | "embedded-script"
+  | "portfolio-cards"
   | "detail-links"
   | "ats-board"
   | "ai-structured";
@@ -912,6 +930,21 @@ export async function scrapeCareerPage(
       selected: Math.min(scriptJobs.length, maxJobs),
       invalid: 0,
       jobs: scriptJobs.slice(0, maxJobs),
+    };
+  }
+
+  // 2b. VC portfolio job cards (a16z / Greylock — server-rendered multi-company cards)
+  const vcCards = extractVcPortfolioCards(new URL(finalUrl).hostname, html, finalUrl);
+  if (vcCards && vcCards.length > 0) {
+    return {
+      sourceUrl: parsedReq.url,
+      finalUrl,
+      companyName,
+      strategy: "portfolio-cards",
+      fetched: vcCards.length,
+      selected: Math.min(vcCards.length, maxJobs),
+      invalid: 0,
+      jobs: vcCards.slice(0, maxJobs),
     };
   }
 

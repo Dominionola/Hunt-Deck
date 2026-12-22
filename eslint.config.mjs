@@ -15,6 +15,7 @@ const eslintConfig = defineConfig([
     ".agent/**",
     ".agents/**",
     ".local-services/**",
+    "reverse-api-engineer/**",
   ]),
 ]);
 

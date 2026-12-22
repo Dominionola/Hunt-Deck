@@ -72,6 +72,8 @@ export function toPipelineApplication(app: {
     [AtsPlatform.SMARTRECRUITERS]: "direct",
     [AtsPlatform.RECRUITEE]: "direct",
     [AtsPlatform.WORKDAY]: "direct",
+    [AtsPlatform.GETRO]: "direct",
+    [AtsPlatform.CONSIDER]: "direct",
     [AtsPlatform.OTHER]: "direct",
   };
 

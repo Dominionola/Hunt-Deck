@@ -2,7 +2,7 @@ import { z } from "zod";
 export const jobListingSchema = z.object({
   id: z.string(), title: z.string(), company: z.string(), location: z.string().nullable().optional(),
   remoteType: z.enum(["REMOTE_ONLY", "HYBRID", "ONSITE", "ANY"]),
-  atsPlatform: z.enum(["GREENHOUSE", "LEVER", "ASHBY", "WORKABLE", "SMARTRECRUITERS", "RECRUITEE", "WORKDAY", "OTHER"]),
+  atsPlatform: z.enum(["GREENHOUSE", "LEVER", "ASHBY", "WORKABLE", "SMARTRECRUITERS", "RECRUITEE", "WORKDAY", "GETRO", "CONSIDER", "OTHER"]),
   applicationUrl: z.string().url().refine((url) => ["http:", "https:"].includes(new URL(url).protocol)),
   postedAt: z.string().datetime(), salaryMin: z.number().nullable().optional(), salaryMax: z.number().nullable().optional(),
   semanticSimilarity: z.number().finite().min(-100).max(100).optional(),

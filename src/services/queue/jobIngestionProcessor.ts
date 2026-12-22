@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { ingestionCheckpointSchema, ingestionJobSchema, type IngestionJob, type IngestionCounts, type IngestionSource } from "@/lib/validations/jobIngestion";
 import { freehireIngestionJobSchema, type FreehireIngestionJob } from "@/lib/validations/freehire";
 import { careerPageIngestionJobSchema, type CareerPageIngestionJob } from "@/lib/validations/careerPage";
-import { fetchPublicBoard, BoardRequestError } from "@/services/jobs/adapters/publicBoard";
+import { fetchPublicBoardEnhanced, BoardRequestError } from "@/services/jobs/adapters/careersApiAdapter";
 import { fetchFreehireJobs } from "@/services/jobs/adapters/freehireAdapter";
 import { scrapeCareerPage } from "@/services/jobs/adapters/careerPageAdapter";
 import {
@@ -24,7 +24,7 @@ import {
 } from "@/services/jobs/approvedSources";
 
 interface Dependencies {
-  fetchBoard: typeof fetchPublicBoard;
+  fetchBoard: typeof fetchPublicBoardEnhanced;
   persist: typeof persistIngestedJob;
   allowSource: (source: IngestionSource) => Promise<boolean>;
   authorized: (userId: string) => Promise<boolean>;
@@ -270,7 +270,7 @@ export function startJobIngestionWorker() {
         });
       }
       return processIngestion(job as Job<IngestionJob, IngestionCounts>, {
-        fetchBoard: fetchPublicBoard,
+        fetchBoard: fetchPublicBoardEnhanced,
         persist: persistIngestedJob,
         allowSource: async (source) => {
           const hash = createHash("sha256").update(`${source.platform}:${source.board}`).digest("hex");

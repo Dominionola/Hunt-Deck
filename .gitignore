@@ -53,6 +53,7 @@ Thumbs.db
 GEMINI.md
 awesome-design-md/
 awesome-reverse-engineer-anything/
+reverse-api-engineer/
 PRODUCT.md
 design.md
 tone.md
@@ -86,3 +87,11 @@ PRD.md
 pipelines/
 .cursor/
 floorplan/
+
+# OpenNext
+.open-next
+
+# wrangler files
+.wrangler
+.dev.vars*
+!.dev.vars.example

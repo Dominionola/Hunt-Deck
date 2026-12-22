@@ -157,6 +157,7 @@ export function TailorClient({
       };
     });
 
+    const now = new Date().toISOString();
     const companyBrief = {
       companyName: currentJob.company,
       domain: `${currentJob.company.toLowerCase().replace(/[^a-z0-9]/g, "") || "company"}.com`,
@@ -175,6 +176,12 @@ export function TailorClient({
       ],
       coreRoleChallenge: `Deliver strong execution as ${currentJob.title} at ${currentJob.company}.`,
       verifiedFactHook: `${currentJob.company}'s active search for a ${currentJob.title}`,
+      // Required new fields
+      sources: [
+        { claim: `Tech stack inferred from job description`, sourceUrl: "", sourceType: "heuristic" as const, retrievedAt: now, confidence: "low" as const },
+      ],
+      overallConfidence: "low" as const,
+      generatedAt: now,
     };
 
     const activeAi =

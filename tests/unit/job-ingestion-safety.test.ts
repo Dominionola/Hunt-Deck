@@ -122,7 +122,7 @@ it("stops at the per-source budget and reports incomplete coverage", async () =>
   const offsets: number[] = [];
   const result = await processJobIngestion(job() as unknown as Job<IngestionJob, IngestionCounts>, {
     authorized: async () => true, allowSource: async () => true,
-    fetchBoard: async (_source, _fetcher, offset = 0) => { offsets.push(offset); return { ...board, incomplete: true, nextOffset: offset + 200 }; },
+    fetchBoard: async (_source: IngestionSource, _fetcher, offset = 0) => { offsets.push(offset); return { ...board, incomplete: true, nextOffset: offset + 200 }; },
     persist: async () => ({ id: "id", embedded: false }),
   });
   assert.deepEqual(offsets, [0, 200, 400, 600, 800]); assert.equal(result.incompleteSources, 1);

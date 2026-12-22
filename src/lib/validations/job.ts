@@ -17,7 +17,7 @@ export const jobQuerySchema = z.object({
   regionScope: regionScopeSchema.optional(),
   remoteType: z.enum(["REMOTE_ONLY", "HYBRID", "ONSITE", "ANY"]).optional(),
   minSalary: z.coerce.number().int().positive().optional(),
-  platform: z.enum(["GREENHOUSE", "LEVER", "ASHBY", "WORKABLE", "SMARTRECRUITERS", "RECRUITEE", "WORKDAY", "OTHER"]).optional(),
+  platform: z.enum(["GREENHOUSE", "LEVER", "ASHBY", "WORKABLE", "SMARTRECRUITERS", "RECRUITEE", "WORKDAY", "GETRO", "CONSIDER", "OTHER"]).optional(),
   location: z.string().trim().max(120).optional(),
   locations: csvTagSchema,
   localLocation: z.string().trim().max(120).optional(),
@@ -41,7 +41,7 @@ export const createJobPostingSchema = z.object({
   salaryMin: z.number().int().positive().optional(),
   salaryMax: z.number().int().positive().optional(),
   remoteType: z.enum(["REMOTE_ONLY", "HYBRID", "ONSITE", "ANY"]).default("ANY"),
-  atsPlatform: z.enum(["GREENHOUSE", "LEVER", "ASHBY", "WORKABLE", "SMARTRECRUITERS", "RECRUITEE", "WORKDAY", "OTHER"]).default("OTHER"),
+  atsPlatform: z.enum(["GREENHOUSE", "LEVER", "ASHBY", "WORKABLE", "SMARTRECRUITERS", "RECRUITEE", "WORKDAY", "GETRO", "CONSIDER", "OTHER"]).default("OTHER"),
   applicationUrl: z.string().url(),
   externalJobId: z.string().optional(),
 });

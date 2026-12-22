@@ -82,7 +82,7 @@ export async function dispatchApprovedSources(
   enqueueCareerPage = enqueueScheduledCareerPageIngestion
 ) {
   if (!Number.isFinite(now.getTime())) throw new Error("Invalid schedule time.");
-  const due = await db.$queryRaw<{ id: string; platform: "GREENHOUSE" | "LEVER" | "ASHBY" | "WORKABLE" | "SMARTRECRUITERS" | "RECRUITEE" | "OTHER"; board: string; approvedBy: string; nextRunAt: Date; intervalHours: number }[]>`
+  const due = await db.$queryRaw<{ id: string; platform: "GREENHOUSE" | "LEVER" | "ASHBY" | "WORKABLE" | "SMARTRECRUITERS" | "RECRUITEE" | "WORKDAY" | "GETRO" | "CONSIDER" | "OTHER"; board: string; approvedBy: string; nextRunAt: Date; intervalHours: number }[]>`
     SELECT s.id, s.platform::text, s.board, s."approvedBy", s."nextRunAt", s."intervalHours" FROM job_source_schedules s
     JOIN users u ON u.id = s."approvedBy" AND u.role::text = 'ADMIN'
     WHERE s.enabled = true AND s."nextRunAt" <= ${now} ORDER BY s."nextRunAt", s.id LIMIT 15`;

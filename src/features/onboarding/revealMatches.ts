@@ -60,6 +60,10 @@ function formatAtsPlatform(platform: string): string {
       return "Recruitee";
     case "WORKDAY":
       return "Workday";
+    case "GETRO":
+      return "Getro";
+    case "CONSIDER":
+      return "Consider";
     default:
       return "Direct ATS";
   }

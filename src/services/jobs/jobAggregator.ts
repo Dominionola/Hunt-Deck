@@ -2,6 +2,8 @@ import crypto from "crypto";
 import { fetchGreenhouseJobs } from "./adapters/greenhouseAdapter";
 import { fetchLeverJobs } from "./adapters/leverAdapter";
 import { searchJSearchJobs } from "./adapters/jsearchAdapter";
+import { fetchGetroJobs } from "./adapters/getroAdapter";
+import { fetchConsiderJobs } from "./adapters/considerAdapter";
 import type { RawIngestedJob, JobIngestionResult } from "./adapters/types";
 import { upsertJobPosting } from "@/services/db/jobService";
 
@@ -17,6 +19,8 @@ export interface IngestionOptions {
   greenhouseBoards?: string[];
   leverSites?: string[];
   searchQueries?: string[];
+  getroBoards?: string[]; // Getro vanity hosts, e.g. "jobs.accel.com"
+  considerBoards?: string[]; // Consider vanity hosts, e.g. "jobs.sequoiacap.com"
 }
 
 /**
@@ -51,6 +55,8 @@ export async function runJobIngestion(
   const greenhouseBoards = options.greenhouseBoards || DEFAULT_GREENHOUSE_BOARDS;
   const leverSites = options.leverSites || DEFAULT_LEVER_SITES;
   const searchQueries = options.searchQueries || [];
+  const getroBoards = options.getroBoards || [];
+  const considerBoards = options.considerBoards || [];
 
   const allJobs: RawIngestedJob[] = [];
   const errors: string[] = [];
@@ -91,7 +97,31 @@ export async function runJobIngestion(
     })
   );
 
-  // 4. SHA-256 In-Memory Deduplication
+  // 4. Fetch from Getro portfolio boards (VC talent networks)
+  await Promise.allSettled(
+    getroBoards.map(async (host) => {
+      try {
+        const jobs = await fetchGetroJobs(host);
+        allJobs.push(...jobs);
+      } catch (err: unknown) {
+        errors.push(`Getro board ${host}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    })
+  );
+
+  // 5. Fetch from Consider portfolio boards (VC talent networks)
+  await Promise.allSettled(
+    considerBoards.map(async (host) => {
+      try {
+        const jobs = await fetchConsiderJobs(host);
+        allJobs.push(...jobs);
+      } catch (err: unknown) {
+        errors.push(`Consider board ${host}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    })
+  );
+
+  // 6. SHA-256 In-Memory Deduplication
   const seenHashes = new Set<string>();
   const uniqueJobs: RawIngestedJob[] = [];
 
@@ -104,7 +134,6 @@ export async function runJobIngestion(
   }
 
   // 5. Persist unique jobs to PostgreSQL database
-  let savedCount = 0;
   for (const job of uniqueJobs) {
     try {
       await upsertJobPosting({
@@ -120,7 +149,6 @@ export async function runJobIngestion(
         externalJobId: job.externalJobId,
         postedAt: job.postedAt,
       });
-      savedCount++;
     } catch {
       // Continue persisting remaining jobs if one fails or DB offline in dev
     }

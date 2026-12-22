@@ -2,6 +2,7 @@
 // queue locks/retries and vector SQL use the real isolated local services.
 import { loadEnvConfig } from "@next/env";
 import { Worker } from "bullmq";
+import type { IngestionSource } from "@/lib/validations/jobIngestion";
 loadEnvConfig(process.cwd());
 async function main() {
   if (process.env.HUNTDECK_RUN_HTTP_TESTS !== "1" || !process.env.HUNTDECK_JOB_TEST_BOARD) throw new Error("Explicit synthetic test required.");
@@ -23,7 +24,7 @@ async function main() {
     return processJobIngestion(job, {
       authorized: async (userId) => (await db.user.findUnique({ where: { id: userId }, select: { role: true } }))?.role === "ADMIN",
       allowSource: async () => true,
-      fetchBoard: async (source) => {
+      fetchBoard: async (source: IngestionSource) => {
         if (source.board !== process.env.HUNTDECK_JOB_TEST_BOARD) throw new Error("Unexpected synthetic board.");
         if (process.env.HUNTDECK_JOB_TEST_ALWAYS_FAIL === "1" || (job.attemptsMade === 0 && process.env.HUNTDECK_JOB_TEST_FAIL_FIRST === "1")) {
           const { BoardRequestError } = await import("../../src/services/jobs/adapters/publicBoard");

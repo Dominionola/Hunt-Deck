@@ -4,9 +4,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { ingestionSourceSchema } from "@/lib/validations/jobIngestion";
 import { getAuthenticatedUser } from "@/services/auth/serverAuth";
-import { scrapeCareerPage } from "@/services/jobs/adapters/careerPageAdapter";
-import { fetchPublicBoard } from "@/services/jobs/adapters/publicBoard";
-import { persistIngestedJob } from "@/services/jobs/persistJob";
+import { enqueueScheduledIngestion } from "@/services/queue/jobIngestionQueue";
 
 const headers = { "Cache-Control": "no-store" };
 
@@ -30,12 +28,14 @@ function hasValidCronSecret(request: Request): boolean {
   }
 }
 
-/**
- * Runs a bounded batch of due approved `job_source_schedules` (ATS/Workday/Getro/Consider
- * boards and `OTHER` career pages). Intended for the Mon/Wed/Fri Cloudflare cron trigger
- * (`0 6 * * 1,3,5`) so each Worker invocation stays well under subrequest/CPU limits.
- * Authorized via valid `CRON_SECRET` Bearer token or signed-in `ADMIN` session.
- */
+interface DueRow {
+  id: string;
+  platform: string;
+  board: string;
+  nextRunAt: Date;
+  intervalHours: number;
+}
+
 export async function POST(request: Request) {
   const authorizedBySecret = hasValidCronSecret(request);
   if (!authorizedBySecret) {
@@ -64,15 +64,7 @@ export async function POST(request: Request) {
   const forceAll = new URL(request.url).searchParams.get("force") === "1" && !authorizedBySecret;
 
   try {
-    const dueRows = await db.$queryRaw<
-      Array<{
-        id: string;
-        platform: string;
-        board: string;
-        nextRunAt: Date;
-        intervalHours: number;
-      }>
-    >`
+    const dueRows: DueRow[] = await db.$queryRaw`
       SELECT s.id, s.platform::text AS platform, s.board, s."nextRunAt", s."intervalHours"
       FROM job_source_schedules s
       JOIN users u ON u.id = s."approvedBy" AND u.role::text = 'ADMIN'
@@ -82,54 +74,39 @@ export async function POST(request: Request) {
       LIMIT ${options.maxSources}
     `;
 
-    let processed = 0;
-    let saved = 0;
-    let failedJobs = 0;
+    let enqueued = 0;
     let failedSources = 0;
 
     for (const row of dueRows) {
       try {
-        let jobs;
         if (row.platform === "OTHER") {
-          const scrape = await scrapeCareerPage({
-            url: row.board,
-            maxJobs: Math.min(options.maxJobsPerSource, 30),
-            followDetailPages: true,
-          });
-          jobs = scrape.jobs;
-        } else {
-          const source = ingestionSourceSchema.safeParse({ platform: row.platform, board: row.board });
-          if (!source.success) {
-            failedSources++;
-            continue;
-          }
-          const batch = await fetchPublicBoard(source.data, undefined, 0);
-          jobs = batch.jobs.slice(0, options.maxJobsPerSource);
+          failedSources++;
+          continue;
         }
 
-        for (const posting of jobs) {
-          try {
-            await persistIngestedJob(posting);
-            saved++;
-          } catch {
-            failedJobs++;
-          }
+        const source = ingestionSourceSchema.safeParse({ platform: row.platform, board: row.board });
+        if (!source.success) {
+          failedSources++;
+          continue;
         }
 
-        const next = new Date(Date.now() + row.intervalHours * 60 * 60 * 1000);
-        await db.$executeRaw`
-          UPDATE job_source_schedules
-          SET "nextRunAt" = ${next}
-          WHERE id = ${row.id} AND enabled = true AND "nextRunAt" = ${row.nextRunAt}
-        `;
-        processed++;
+        const dueAt = row.nextRunAt;
+        await enqueueScheduledIngestion(
+          {
+            userId: "system",
+            sources: [source.data],
+            scheduleId: row.id,
+          },
+          dueAt
+        );
+        enqueued++;
       } catch {
         failedSources++;
       }
     }
 
     return NextResponse.json(
-      { due: dueRows.length, processed, saved, failedJobs, failedSources },
+      { due: dueRows.length, enqueued, failedSources },
       { headers },
     );
   } catch {

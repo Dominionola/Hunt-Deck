@@ -29,6 +29,13 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  // Enable standalone output for OpenNext
+  output: "standalone",
 };
 
 export default nextConfig;
+
+// Only initialize OpenNext for dev (avoids miniflare issues during build)
+if (process.env.NODE_ENV === "development") {
+  import('@opennextjs/cloudflare').then(m => m.initOpenNextCloudflareForDev());
+}

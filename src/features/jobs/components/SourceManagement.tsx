@@ -9,6 +9,7 @@ import { ScheduledSources } from "./ScheduledSources";
 import { FreehireImporter } from "./FreehireImporter";
 import { CareerPageScraper } from "./CareerPageScraper";
 import { ingestionRequestSchema, ingestionCountsSchema, ingestionSourceSchema, type IngestionSource } from "@/lib/validations/jobIngestion";
+import { parseWorkdayBoard } from "@/services/jobs/adapters/workdayAdapter";
 import { z } from "zod";
 
 const statusSchema = z.object({ status: z.string(), progress: z.number(), result: ingestionCountsSchema.optional() });
@@ -26,13 +27,19 @@ const probeMatchSchema = ingestionSourceSchema.extend({
 type ProbeMatch = z.infer<typeof probeMatchSchema>;
 
 const panel = "rounded-3xl border border-border-button-default bg-background-primary-default p-5 sm:p-6";
-const PLATFORM_OPTIONS = ["GREENHOUSE", "LEVER", "ASHBY", "WORKABLE", "SMARTRECRUITERS", "RECRUITEE"] as const;
+const PLATFORM_OPTIONS = ["GREENHOUSE", "LEVER", "ASHBY", "WORKDAY", "WORKABLE", "SMARTRECRUITERS", "RECRUITEE", "GETRO", "CONSIDER"] as const;
 const PLATFORM_LABELS: Record<(typeof PLATFORM_OPTIONS)[number], string> = {
-  GREENHOUSE: "Greenhouse", LEVER: "Lever", ASHBY: "Ashby",
+  GREENHOUSE: "Greenhouse", LEVER: "Lever", ASHBY: "Ashby", WORKDAY: "Workday",
   WORKABLE: "Workable", SMARTRECRUITERS: "SmartRecruiters", RECRUITEE: "Recruitee",
+  GETRO: "Getro", CONSIDER: "Consider",
 };
 
 function boardReviewUrl(source: IngestionSource): string {
+  if (source.platform === "WORKDAY") {
+    const parsed = parseWorkdayBoard(source.board);
+    return parsed ? `https://${parsed.host}/${parsed.site}` : `https://${source.board}`;
+  }
+  if (source.platform === "GETRO" || source.platform === "CONSIDER") return `https://${source.board}/jobs`;
   const board = encodeURIComponent(source.board);
   if (source.platform === "ASHBY") return `https://jobs.ashbyhq.com/${board}`;
   if (source.platform === "GREENHOUSE") return `https://job-boards.greenhouse.io/${board}`;
@@ -123,7 +130,17 @@ export function SourceManagement() {
 
   const ingest = async () => {
     const parsed = ingestionRequestSchema.safeParse({ sources: [{ platform, board }] });
-    if (!parsed.success) { setIngestion({ busy: false, message: "Enter a board identifier, such as the final name in its public board URL." }); return; }
+    if (!parsed.success) {
+      setIngestion({
+        busy: false,
+        message: platform === "WORKDAY"
+          ? "Enter a Workday board as <tenant>.wd<n>.myworkdayjobs.com/<site> (for example nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite)."
+          : platform === "GETRO" || platform === "CONSIDER"
+            ? "Enter a public talent-network hostname (for example jobs.accel.com)."
+            : "Enter a board identifier, such as the final name in its public board URL.",
+      });
+      return;
+    }
     setIngestion({ busy: true, message: "Submitting ingestion…" });
     try {
       const response = await fetch("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(parsed.data), signal: AbortSignal.timeout(15000) });
@@ -136,9 +153,9 @@ export function SourceManagement() {
   return <div className="space-y-5">
     <section className={panel}>
       <h2 className="text-headline-medium">Import a public ATS board</h2>
-      <p className="mt-2 text-body-2-regular text-text-secondary">Explicit source only; Greenhouse, Lever and Ashby collect up to 1,000 records per run, while Workable, SmartRecruiters and Recruitee collect one bounded batch of up to 200. Requires a running job ingestion worker. Identical source requests within ten minutes reuse one job.</p>
+      <p className="mt-2 text-body-2-regular text-text-secondary">Explicit source only; Greenhouse, Lever, Ashby and Workday collect up to 1,000 records per run, while Workable, SmartRecruiters, Recruitee, Getro and Consider collect one bounded batch of up to 200. Requires a running job ingestion worker. Identical source requests within ten minutes reuse one job.</p>
       <div className="mt-4 flex flex-wrap gap-2">{PLATFORM_OPTIONS.map((item) => <Button key={item} variant={platform === item ? "primary" : "secondary"} aria-pressed={platform === item} className="min-h-11" disabled={ingestion.busy} onClick={() => setPlatform(item)}>{PLATFORM_LABELS[item]}</Button>)}</div>
-      <form className="mt-4 flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); void ingest(); }}><Input label="Board identifier" value={board} onChange={setBoard} isDisabled={ingestion.busy} fieldClassName="min-h-11" /><Button type="submit" disabled={ingestion.busy} className="min-h-11">{ingestion.busy ? "Ingestion pending…" : "Queue ingestion"}</Button></form>
+      <form className="mt-4 flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); void ingest(); }}><Input label={platform === "WORKDAY" ? "Workday host and site" : platform === "GETRO" || platform === "CONSIDER" ? "Talent network host" : "Board identifier"} placeholder={platform === "WORKDAY" ? "nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite" : platform === "GETRO" || platform === "CONSIDER" ? "jobs.accel.com" : "e.g. stripe"} hint={platform === "WORKDAY" ? "Format: <tenant>.wd<n>.myworkdayjobs.com/<site> (no https://)." : platform === "GETRO" || platform === "CONSIDER" ? "Format: a public hostname, e.g. jobs.accel.com (no https://)." : undefined} inputDir="ltr" value={board} onChange={setBoard} isDisabled={ingestion.busy} fieldClassName="min-h-11" /><Button type="submit" disabled={ingestion.busy} className="min-h-11">{ingestion.busy ? "Ingestion pending…" : "Queue ingestion"}</Button></form>
       {ingestion.message && <p role="status" className="mt-3 text-body-regular text-text-secondary">{ingestion.message}</p>}
 
       <div className="mt-5 border-t border-separator-border pt-4">

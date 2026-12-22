@@ -342,7 +342,7 @@ export async function upsertJobPosting(data: {
   salaryMin?: number;
   salaryMax?: number;
   remoteType?: "REMOTE_ONLY" | "HYBRID" | "ONSITE" | "ANY";
-  atsPlatform?: "GREENHOUSE" | "LEVER" | "ASHBY" | "WORKABLE" | "SMARTRECRUITERS" | "RECRUITEE" | "WORKDAY" | "OTHER";
+  atsPlatform?: "GREENHOUSE" | "LEVER" | "ASHBY" | "WORKABLE" | "SMARTRECRUITERS" | "RECRUITEE" | "WORKDAY" | "GETRO" | "CONSIDER" | "OTHER";
   applicationUrl: string;
   externalJobId?: string;
   postedAt?: Date;
