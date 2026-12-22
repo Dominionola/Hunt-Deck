@@ -1,33 +1,40 @@
 {
-  "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "huntdeck-app",
-  "main": "worker.ts",
-  "compatibility_date": "2026-11-01",
-  "compatibility_flags": ["nodejs_compat"],
-  "observability": {
-    "enabled": true,
-    "logs": {
-      "enabled": true,
-      "invocation_logs": true
-    }
-  },
-  "triggers": {
-    "crons": [
-      "0 9 * * 1"
-    ]
-  },
-  "assets": {
-    "binding": "ASSETS",
-    "bucket_name": "huntdeck-assets-dev"
-  },
-  "d1_databases": [],
-  "r2_buckets": [
-    {
-      "binding": "RESUMES_BUCKET",
-      "bucket_name": "huntdeck-resumes-dev"
-    }
-  ],
-  "ai": {
-    "binding": "AI"
-  }
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"main": "worker.ts",
+	"name": "hunt-deck",
+	"compatibility_date": "2026-12-17",
+	"compatibility_flags": [
+		"nodejs_compat",
+		"global_fetch_strictly_public"
+	],
+	"triggers": {
+		"crons": [
+			"0 9 * * 1",
+			"0 6 * * 1,3,5"
+		]
+	},
+	"vars": {
+		"SITE_URL": "https://huntdeck.app"
+	},
+	"assets": {
+		"directory": ".open-next/assets",
+		"binding": "ASSETS"
+	},
+	"services": [
+		{
+			// Self-reference service binding, the service name must match the worker name
+			// see https://opennext.js.org/cloudflare/caching
+			"binding": "WORKER_SELF_REFERENCE",
+			"service": "hunt-deck"
+		}
+	],
+	"r2_buckets": [
+		{
+			"binding": "NEXT_INC_CACHE_R2_BUCKET",
+			"bucket_name": "hunt-deck-opennext-cache"
+		}
+	],
+	"images": {
+		"binding": "IMAGES"
+	}
 }
