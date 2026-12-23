@@ -10,6 +10,6 @@ const config = defineCloudflareConfig({
 
 // Override default buildCommand (which is `npm run build`) to avoid recursion:
 // opennextjs-cloudflare build calls buildCommand → npm run build → opennextjs-cloudflare build → ...
-config.buildCommand = "next build";
+config.buildCommand = "next build --webpack";
 
 export default config;

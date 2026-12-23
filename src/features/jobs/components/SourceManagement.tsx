@@ -9,7 +9,6 @@ import { ScheduledSources } from "./ScheduledSources";
 import { FreehireImporter } from "./FreehireImporter";
 import { CareerPageScraper } from "./CareerPageScraper";
 import { ingestionRequestSchema, ingestionCountsSchema, ingestionSourceSchema, type IngestionSource } from "@/lib/validations/jobIngestion";
-import { parseWorkdayBoard } from "@/services/jobs/adapters/workdayAdapter";
 import { z } from "zod";
 
 const statusSchema = z.object({ status: z.string(), progress: z.number(), result: ingestionCountsSchema.optional() });
@@ -36,8 +35,10 @@ const PLATFORM_LABELS: Record<(typeof PLATFORM_OPTIONS)[number], string> = {
 
 function boardReviewUrl(source: IngestionSource): string {
   if (source.platform === "WORKDAY") {
-    const parsed = parseWorkdayBoard(source.board);
-    return parsed ? `https://${parsed.host}/${parsed.site}` : `https://${source.board}`;
+    const parts = source.board.split("/");
+    const host = parts[0];
+    const site = parts[1] || "";
+    return site ? `https://${host}/${site}` : `https://${source.board}`;
   }
   if (source.platform === "GETRO" || source.platform === "CONSIDER") return `https://${source.board}/jobs`;
   const board = encodeURIComponent(source.board);
