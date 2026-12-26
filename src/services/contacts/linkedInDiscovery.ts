@@ -114,6 +114,7 @@ interface TregPersonItem {
   linkedin_url?: string;
   linkedin?: string;
   url?: string;
+  profile_url?: string;
   summary?: string;
   snippet?: string;
 }
@@ -194,7 +195,7 @@ async function discoverViaTreg(
           fullName,
           title,
           companyName,
-          linkedinUrl: item.linkedin_url || item.linkedin || item.url || "",
+          linkedinUrl: item.linkedin_url || item.linkedin || item.url || item.profile_url || "",
           roleType,
           department: roleType === "recruiter" ? "Talent" : "Engineering",
           summarySnippet: item.summary || item.snippet || `${title} at ${companyName}`,
