@@ -179,7 +179,7 @@ it("fences source observations and rejects unstable snapshots in isolated Postgr
           return { fetched: 2, selected: 2, invalid: 0, incomplete: false, nextOffset: null,
             jobs: workerEntries.map((entry) => ({ title: "SYNTHETIC_SOURCE_TEXT_CANARY", company: "workerfixture", description: "Synthetic posting", remoteType: "ANY" as const,
               atsPlatform: "GREENHOUSE" as const, applicationUrl: "https://example.invalid", externalJobId: entry.externalId })) }; },
-        persist: async (job: { externalJobId?: string }) => { saves++; return { id: workerEntries.find((entry) => entry.externalId === job.externalJobId)!.jobId, embedded: false }; } };
+        persist: async (job: { externalJobId?: string }) => { saves++; return { id: workerEntries.find((entry) => entry.externalId === job.externalJobId)!.jobId, embedded: false, created: true }; } };
       const start = (failCheckpoint = false) => new Worker(queueName, (job) => {
         if (failCheckpoint) {
           const update = job.updateProgress.bind(job); let updates = 0;

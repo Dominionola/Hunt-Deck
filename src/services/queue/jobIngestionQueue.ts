@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { Queue } from "bullmq";
+import { Queue, type JobsOptions } from "bullmq";
 import { redisConnectionOptions } from "./resumeQueue";
 import { ingestionJobSchema, ingestionRequestSchema, type IngestionJob, type IngestionCounts } from "@/lib/validations/jobIngestion";
 import { freehireIngestionJobSchema, type FreehireIngestionJob } from "@/lib/validations/freehire";
@@ -9,6 +9,22 @@ export const JOB_INGESTION_QUEUE = "job-ingestion-v1";
 export type AnyJobIngestionPayload = IngestionJob | FreehireIngestionJob | CareerPageIngestionJob;
 
 let queue: Queue<AnyJobIngestionPayload, IngestionCounts> | undefined;
+// Per-request producer: in Cloudflare Workers a TCP socket opened in one
+// request is cancelled with that request's I/O context (see src/lib/db.ts),
+// so a module-level Queue singleton flaps between requests. Creating and
+// closing a Queue per enqueue keeps the socket inside the current request.
+async function addJob(name: string, data: AnyJobIngestionPayload, opts: JobsOptions) {
+  const producer = new Queue<AnyJobIngestionPayload, IngestionCounts>(JOB_INGESTION_QUEUE, {
+    connection: redisConnectionOptions(),
+  });
+  producer.on("error", () => {});
+  try {
+    return await producer.add(name, data, opts);
+  } finally {
+    await producer.close().catch(() => {});
+  }
+}
+
 export function getJobIngestionQueue() {
   if (!queue) {
     queue = new Queue<AnyJobIngestionPayload, IngestionCounts>(JOB_INGESTION_QUEUE, {
@@ -25,7 +41,7 @@ export async function enqueueJobIngestion(input: IngestionJob, now = Date.now())
   const { sources } = ingestionRequestSchema.parse({ sources: parsed.sources });
   const data = { userId: parsed.userId, sources };
   const jobId = createHash("sha256").update(JSON.stringify(data)).update(String(Math.floor(now / 600000))).digest("hex");
-  return getJobIngestionQueue().add("ingest", data, {
+  return addJob("ingest", data, {
     jobId,
     attempts: 3,
     backoff: { type: "exponential", delay: 30000 },
@@ -42,7 +58,7 @@ export async function enqueueFreehireIngestion(input: FreehireIngestionJob, now 
     .update(JSON.stringify(data))
     .update(String(Math.floor(now / 600000)))
     .digest("hex");
-  return getJobIngestionQueue().add("ingest-freehire", data, {
+  return addJob("ingest-freehire", data, {
     jobId,
     attempts: 3,
     backoff: { type: "exponential", delay: 30000 },
@@ -60,7 +76,7 @@ export async function enqueueCareerPageIngestion(input: CareerPageIngestionJob, 
     .update(JSON.stringify({ url: data.url, maxJobs: data.maxJobs, followDetailPages: data.followDetailPages }))
     .update(String(Math.floor(now / 600000)))
     .digest("hex");
-  return getJobIngestionQueue().add("ingest-career-page", data, {
+  return addJob("ingest-career-page", data, {
     jobId,
     attempts: 3,
     backoff: { type: "exponential", delay: 30000 },
@@ -79,7 +95,7 @@ export async function enqueueScheduledCareerPageIngestion(
     throw new Error("Invalid schedule slot.");
   }
   const jobId = scheduledIngestionJobId(data.scheduleId, dueAt);
-  return getJobIngestionQueue().add("ingest-career-page", data, {
+  return addJob("ingest-career-page", data, {
     jobId,
     attempts: 3,
     backoff: { type: "exponential", delay: 30000 },
@@ -100,7 +116,7 @@ export async function enqueueScheduledIngestion(input: IngestionJob & { schedule
     throw new Error("Invalid schedule slot.");
   }
   const jobId = scheduledIngestionJobId(parsed.scheduleId, dueAt);
-  return getJobIngestionQueue().add("ingest", parsed, {
+  return addJob("ingest", parsed, {
     jobId,
     attempts: 3,
     backoff: { type: "exponential", delay: 30000 },

@@ -24,7 +24,7 @@ it("resumes an interrupted import from Redis after a worker restart", { skip: pr
       if (offset === 0) return board;
       if (offsets.filter((n) => n === 200).length === 1) throw new BoardRequestError(true);
       return { ...board, fetched: 0, selected: 0, incomplete: false, nextOffset: null, jobs: [] };
-    }, persist: async () => { saved++; return { id: "synthetic", embedded: false }; } };
+    }, persist: async () => { saved++; return { id: "synthetic", embedded: false, created: true }; } };
   const start = () => new Worker<IngestionJob, IngestionCounts>(name, (job: Job<IngestionJob, IngestionCounts>) => processJobIngestion(job, deps), { connection: redisConnectionOptions(true) });
   let worker = start();
   const waitFor = async (predicate: () => Promise<boolean>) => {

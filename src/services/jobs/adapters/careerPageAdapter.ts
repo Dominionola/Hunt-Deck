@@ -23,6 +23,9 @@ import {
 } from "@/services/jobs/externalJobExtractor";
 import { BoardRequestError, fetchPublicBoard } from "./publicBoard";
 import { extractVcPortfolioCards } from "./vcPortfolioCards";
+import { CARBON_CAREERS_HOSTS, fetchCarbonJobs } from "./carbonAdapter";
+import { extractZohoPostingJobs } from "./zohoAdapter";
+import { fetchWpJobs } from "./wpAdapter";
 import type { RawIngestedJob } from "./types";
 
 export interface CuratedCareerPage {
@@ -67,12 +70,74 @@ export const CURATED_CAREER_PAGES: readonly CuratedCareerPage[] = [
     focus: "All roles across the Greylock portfolio (multi-company aggregator)",
     defaultLocation: "",
   },
+  // Canonical board/search URLs reverse-engineered 2026-12-25/26 (REA tier):
+  // scrape these directly — the companies' marketing /careers pages route
+  // here through JS apps the generic strategies cannot read.
+  {
+    id: "carbon-careers-api",
+    companyName: "Carbon",
+    url: "https://careers.getcarbon.co/careers",
+    region: "Nigeria",
+    focus: "Carbon Microfinance Bank roles via its public recruitment API",
+    defaultLocation: "Lagos, Nigeria",
+  },
+  {
+    id: "workpay-manatal",
+    companyName: "Workpay",
+    url: "https://workpay-2.careers-page.com/",
+    region: "Global (Manatal board)",
+    focus: "Workpay product, payroll and business roles",
+    defaultLocation: "Remote",
+  },
+  {
+    id: "max-manatal",
+    companyName: "MAX (Metro Africa Xpress)",
+    url: "https://maxdrive.careers-page.com/",
+    region: "Nigeria, Ghana",
+    focus: "MAX fleet, field operations and hub roles across Nigeria",
+    defaultLocation: "Lagos, Nigeria",
+  },
+  {
+    id: "nomba-zoho",
+    companyName: "Nomba",
+    url: "https://nomba.zohorecruit.com/jobs/Careers",
+    region: "Nigeria",
+    focus: "Nomba (Nombank MFB) roles via Zoho Recruit career site",
+    defaultLocation: "Lagos, Nigeria",
+  },
+  {
+    id: "discovery-rmk-search",
+    companyName: "Discovery Limited",
+    url: "https://careers.discovery.co.za/search/?createNewAlert=false&q=&locationsearch=",
+    region: "South Africa",
+    focus: "Discovery Group roles via SuccessFactors RMK search",
+    defaultLocation: "Sandton, Gauteng, South Africa",
+  },
+  {
+    id: "nedbank-rmk-search",
+    companyName: "Nedbank",
+    url: "https://jobs.nedbank.co.za/search/?createNewAlert=false&q=&locationsearch=",
+    region: "South Africa",
+    focus: "Nedbank Group roles via SuccessFactors RMK search",
+    defaultLocation: "Johannesburg, Gauteng, South Africa",
+  },
+  {
+    id: "capitec-rmk-search",
+    companyName: "Capitec Bank",
+    url: "https://careers.capitecbank.co.za/search/",
+    region: "South Africa",
+    focus: "Capitec Bank roles via SuccessFactors RMK search",
+    defaultLocation: "Stellenbosch, Western Cape, South Africa",
+  },
 ];
 
 export type CareerPageExtractionStrategy =
   | "json-ld"
   | "embedded-script"
   | "portfolio-cards"
+  | "carbon-api"
+  | "zoho-embedded"
+  | "wp-rest"
   | "detail-links"
   | "ats-board"
   | "ai-structured";
@@ -946,6 +1011,83 @@ export async function scrapeCareerPage(
       invalid: 0,
       jobs: vcCards.slice(0, maxJobs),
     };
+  }
+
+  // 2c. Carbon's reverse-engineered public recruitment API (hostname-gated):
+  // the Next.js careers app's HTML strategies find nothing, but its JSON
+  // endpoint answers plain fetches. See carbonAdapter.ts.
+  if ((CARBON_CAREERS_HOSTS as readonly string[]).includes(new URL(finalUrl).hostname)) {
+    try {
+      const carbonJobs = await fetchCarbonJobs(deps.fetchHtml ? undefined : fetch);
+      if (carbonJobs.length > 0) {
+        return {
+          sourceUrl: parsedReq.url,
+          finalUrl,
+          companyName,
+          strategy: "carbon-api",
+          fetched: carbonJobs.length,
+          selected: Math.min(carbonJobs.length, maxJobs),
+          invalid: 0,
+          jobs: carbonJobs.slice(0, maxJobs),
+        };
+      }
+    } catch {
+      // Fall through to generic strategies below.
+    }
+  }
+
+  // 2d. Zoho Recruit career sites embed postings as JSON in a hidden
+  // #moduleMeta input; the rendered links only exist after JS hydration.
+  // See zohoAdapter.ts.
+  if (new URL(finalUrl).hostname.endsWith("zohorecruit.com")) {
+    const zohoJobs = extractZohoPostingJobs(html, new URL(finalUrl).origin, companyName);
+    if (zohoJobs.length > 0) {
+      return {
+        sourceUrl: parsedReq.url,
+        finalUrl,
+        companyName,
+        strategy: "zoho-embedded",
+        fetched: zohoJobs.length,
+        selected: Math.min(zohoJobs.length, maxJobs),
+        invalid: 0,
+        jobs: zohoJobs.slice(0, maxJobs),
+      };
+    }
+  }
+
+  // 2e. WordPress REST career post types (Watu `jobs`, Helium `app_career`):
+  // attempted unconditionally (one types request, fails fast on non-WP
+  // origins) because some WP sites no longer reference wp-json in <head>.
+  // Skipped when a caller injects fetchHtml (tests use fixture HTML only).
+  if (!deps.fetchHtml) {
+    try {
+      // The WP REST API may live on the pre-redirect origin (e.g. Watu
+      // redirects watuafrica.com/careers to watu.com, but /wp-json is on
+      // the former), so try the final URL first, then the requested URL.
+      let wpJobs: RawIngestedJob[] = [];
+      for (const origin of [...new Set([finalUrl, parsedReq.url])]) {
+        try {
+          wpJobs = await fetchWpJobs(origin, companyName);
+          if (wpJobs.length > 0) break;
+        } catch {
+          wpJobs = [];
+        }
+      }
+      if (wpJobs.length > 0) {
+        return {
+          sourceUrl: parsedReq.url,
+          finalUrl,
+          companyName,
+          strategy: "wp-rest",
+          fetched: wpJobs.length,
+          selected: Math.min(wpJobs.length, maxJobs),
+          invalid: 0,
+          jobs: wpJobs.slice(0, maxJobs),
+        };
+      }
+    } catch {
+      // Fall through to generic strategies below.
+    }
   }
 
   // 3. Individual job detail links crawl (e.g. WordPress /careers/job/... + /apply/?job_id=...)

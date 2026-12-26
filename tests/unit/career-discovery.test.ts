@@ -101,7 +101,7 @@ test("discoverAndScrapeCareerPages finds new employers, skips already-known host
       }),
       persist: async (job) => {
         persistedTitles.push(`${job.company}: ${job.title}`);
-        return { id: "id_1", embedded: true };
+        return { id: "id_1", embedded: true, created: true };
       },
       registerSchedule: async (url) => {
         scheduledUrls.push(url);

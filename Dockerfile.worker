@@ -1,0 +1,25 @@
+# Job-ingestion worker image (BullMQ consumer: `npm run worker:jobs`).
+# Workers on Cloudflare cannot run this long-lived process; it runs here
+# and talks to the same Redis + Postgres as the web app. See deploy/job-worker.md.
+FROM node:24-bookworm-slim
+
+WORKDIR /app
+ENV NODE_ENV=development
+
+COPY package.json package-lock.json ./
+# devDependencies included (prisma CLI + tsx run the worker); trimmed below.
+RUN npm ci --no-audit --no-fund
+
+# Prisma needs OpenSSL present BEFORE generate, or it emits a 1.1.x engine.
+RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates redis-server \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY prisma ./prisma
+RUN npx prisma generate
+
+COPY src ./src
+COPY scripts ./scripts
+COPY tsconfig.json ./
+
+ENV NODE_ENV=production
+CMD ["npm", "run", "worker:jobs"]

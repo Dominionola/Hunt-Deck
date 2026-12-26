@@ -9,7 +9,7 @@ import { getOrSetCached } from "@/lib/cache";
 const headers = { "Cache-Control": "no-store" };
 
 const globalSearchQuerySchema = z.object({
-  q: z.string().trim().max(120).optional(),
+  q: z.string().trim().min(1).max(120),
   location: z.string().trim().max(120).optional(),
   limit: z.coerce.number().int().min(1).max(20).default(8),
 });
@@ -17,6 +17,8 @@ const globalSearchQuerySchema = z.object({
 /**
  * Location-aware global job search powered by JSearch (Google for Jobs, LinkedIn,
  * Indeed, Glassdoor, and regional boards) when RAPIDAPI_KEY / JSEARCH_API_KEY is set.
+ * A query term is required: callers must pass an explicit `q`; the server never
+ * substitutes a default search term.
  */
 export async function GET(request: Request) {
   const user = await getAuthenticatedUser();
@@ -42,7 +44,7 @@ export async function GET(request: Request) {
     );
   }
 
-  const queryTerm = [parsed.data.q || "Software", parsed.data.location]
+  const queryTerm = [parsed.data.q, parsed.data.location]
     .filter(Boolean)
     .join(" in ")
     .trim();

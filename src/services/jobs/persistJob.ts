@@ -2,12 +2,14 @@ import { db } from "@/lib/db";
 import { bumpFeedCacheVersion } from "@/lib/cache";
 import { computeContentHash, generateCloudflareEmbedding, getCloudflareAiConfig } from "@/services/ai/cloudflareEmbeddingService";
 import { resolveDisplayCompanyName } from "@/services/contacts/contactIntelligenceService";
+import { enrichLocation } from "./locationEnrichment";
 import type { RawIngestedJob } from "./adapters/types";
 
 /** Serialize a board's updates and preserve an existing job's identity across title/URL changes. */
 export async function persistIngestedJob(job: RawIngestedJob) {
   const company = resolveDisplayCompanyName(job.company, job.description).slice(0, 200);
-  const text = `${job.title}\n${company}\n${job.location ?? ""}\n${job.description}`.replace(/\s+/g, " ").trim().slice(0, 8000);
+  const location = enrichLocation(job.location);
+  const text = `${job.title}\n${company}\n${location ?? ""}\n${job.description}`.replace(/\s+/g, " ").trim().slice(0, 8000);
   const contentHash = computeContentHash(text);
   const config = getCloudflareAiConfig();
   const key = { company, title: job.title, applicationUrl: job.applicationUrl };
@@ -29,7 +31,7 @@ export async function persistIngestedJob(job: RawIngestedJob) {
     const reusable = existing?.contentHash === contentHash && existing.embeddingModel === config.model &&
       existing.embeddingVersion === config.version && hasVector[0]?.present;
     const embedding = reusable ? null : await generateCloudflareEmbedding(text);
-    const data = { ...key, description: job.description, location: job.location, salaryMin: job.salaryMin,
+    const data = { ...key, description: job.description, location, salaryMin: job.salaryMin,
       salaryMax: job.salaryMax, remoteType: job.remoteType, atsPlatform: job.atsPlatform, externalJobId: job.externalJobId };
     const saved = existing
       ? await tx.jobPosting.update({ where: { id: existing.id }, data, select: { id: true } })
@@ -37,7 +39,7 @@ export async function persistIngestedJob(job: RawIngestedJob) {
     if (embedding) await tx.$executeRaw`UPDATE job_postings SET "embedding1024" = ${JSON.stringify(embedding.vector)}::vector,
       "embeddingModel" = ${embedding.model}, "embeddingVersion" = ${embedding.version}, "contentHash" = ${embedding.contentHash},
       "embeddedAt" = NOW() WHERE id = ${saved.id}`;
-    return { id: saved.id, embedded: Boolean(embedding) };
+    return { id: saved.id, embedded: Boolean(embedding), created: !existing };
   }, { timeout: 60000, maxWait: 10000 });
 
   await bumpFeedCacheVersion();

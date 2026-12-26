@@ -156,7 +156,7 @@ test("processFreehireIngestion enforces admin authorization and records saved co
         },
       ],
     }),
-    persist: async () => ({ id: "job_db_1", embedded: true }),
+    persist: async () => ({ id: "job_db_1", embedded: true, created: true }),
   });
 
   assert.deepEqual(counts, {

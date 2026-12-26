@@ -1,0 +1,14 @@
+node_modules
+.next
+.open-next
+.wrangler
+.git
+.env
+.env.*
+!.env.example
+scratch
+.tmp
+test-results
+playwright-report
+coverage
+*.log

@@ -91,7 +91,7 @@ it("rehearses Cloudflare job_ingestion outbox, checkpoints, retries, admin auth,
           jobs: [],
         };
       },
-      persist: async () => ({ id: "job_1", embedded: true }),
+      persist: async () => ({ id: "job_1", embedded: true, created: true }),
     };
 
     const firstOutcome = await processCloudflareJobIngestionMessage({ version: 1, kind: "job_ingestion", jobId }, deps);

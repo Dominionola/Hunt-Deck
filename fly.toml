@@ -1,0 +1,50 @@
+# Fly.io config for the BullMQ job-ingestion worker (`npm run worker:jobs`)
+# plus its Redis (process group `redis`, TLS-terminated at the Fly edge).
+# Deploy steps + required secrets: deploy/job-worker.md
+app = "huntdeck-job-worker"
+primary_region = "iad"
+
+[build]
+  dockerfile = "Dockerfile.worker"
+
+[env]
+  NODE_ENV = "production"
+  # In-worker scheduler ON: every 60s it dispatches due approved sources
+  # (ATS boards + career pages) and advances nextRunAt; also runs the
+  # 6-hourly company auto-discovery tick. Cloudflare cron covers ATS boards.
+  JOB_SOURCE_SCHEDULER_ENABLED = "1"
+  JOB_SOURCE_OBSERVATIONS_ENABLED = "0"
+  JOB_SOURCE_CLOSURE_ENABLED = "0"
+
+[processes]
+  app = "npm run worker:jobs"
+  redis = "sh scripts/start-redis.sh"
+
+# Public Redis endpoint for the Cloudflare Worker (BullMQ producer):
+# Fly terminates TLS with the managed cert for huntdeck-job-worker.fly.dev,
+# then forwards plaintext to redis-server inside the private network.
+# Clients connect with rediss://:<REDIS_PASSWORD>@huntdeck-job-worker.fly.dev:6379
+# The job worker itself uses redis.process.huntdeck-job-worker.internal.
+[[services]]
+  protocol = "tcp"
+  internal_port = 6379
+  processes = ["redis"]
+
+  [[services.ports]]
+    port = 6379
+    handlers = ["tls"]
+
+[[mounts]]
+  source = "redis_data"
+  destination = "/data"
+  processes = ["redis"]
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "1gb"
+  processes = ["app"]
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"
+  processes = ["redis"]

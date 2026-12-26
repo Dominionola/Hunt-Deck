@@ -14,7 +14,8 @@
 		]
 	},
 	"vars": {
-		"SITE_URL": "https://huntdeck.app"
+		"SITE_URL": "https://huntdeck.app",
+		"JOB_SOURCE_SCHEDULER_ENABLED": "1"
 	},
 	"assets": {
 		"directory": ".open-next/assets",

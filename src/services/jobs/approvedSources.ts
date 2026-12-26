@@ -21,7 +21,7 @@ export async function approveSource(userId: string, input: unknown) {
     await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended('huntdeck:source-schedule-cap', 0))`;
     const active = await tx.$queryRaw<{ count: number }[]>`SELECT count(*)::int AS count FROM job_source_schedules WHERE enabled = true`;
     const existing = await tx.$queryRaw<{ enabled: boolean }[]>`SELECT enabled FROM job_source_schedules WHERE platform::text = ${approval.source.platform} AND board = ${approval.source.board}`;
-    if (active[0].count >= 10 && !existing[0]?.enabled) throw new Error("Source schedule limit reached.");
+    if (active[0].count >= 50 && !existing[0]?.enabled) throw new Error("Source schedule limit reached.");
     const rows = await tx.$queryRaw<{ id: string }[]>`
       INSERT INTO job_source_schedules (id, platform, board, "approvedBy", enabled, "nextRunAt", "intervalHours", "reviewedAt")
       VALUES (${randomUUID()}, ${approval.source.platform}::"AtsPlatform", ${approval.source.board}, ${userId}, true, date_trunc('milliseconds', NOW()), ${approval.intervalHours}, NOW())

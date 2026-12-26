@@ -14,6 +14,7 @@ import {
   disableSource,
   sourceDisableSchema,
 } from "@/services/jobs/approvedSources";
+import { db } from "@/lib/db";
 import { persistIngestedJob } from "@/services/jobs/persistJob";
 import { enqueueCareerPageIngestion } from "@/services/queue/jobIngestionQueue";
 import { ExternalJobFetchError } from "@/services/jobs/externalJobExtractor";
@@ -46,11 +47,30 @@ export async function GET() {
     schedulingEnabled = false;
   }
 
+  // Which sites have already been scraped, derived from the jobs actually in
+  // the database (one-off sync scrapes keep no separate run history).
+  let scrapedSites: Record<string, { roles: number; lastScrapedAt: string }> = {};
+  try {
+    const rows = await db.$queryRaw<Array<{ host: string; roles: number; last: Date }>>`
+      SELECT lower(split_part(split_part("applicationUrl", '://', 2), '/', 1)) AS host,
+             count(*)::int AS roles, max("updatedAt") AS last
+      FROM job_postings
+      WHERE "atsPlatform"::text = 'OTHER' AND "applicationUrl" LIKE 'http%'
+      GROUP BY 1
+    `;
+    scrapedSites = Object.fromEntries(
+      rows.map((r) => [r.host.replace(/^www\./, ""), { roles: r.roles, lastScrapedAt: new Date(r.last).toISOString() }])
+    );
+  } catch {
+    scrapedSites = {};
+  }
+
   return NextResponse.json(
     {
       curated: CURATED_CAREER_PAGES,
       schedules,
       schedulingEnabled,
+      scrapedSites,
     },
     { headers }
   );
@@ -114,17 +134,22 @@ export async function POST(request: Request) {
     });
 
     let saved = 0;
+    let created = 0;
     let embedded = 0;
     let failed = scrape.invalid;
+    const statuses: Array<"new" | "existing" | "failed"> = [];
 
     for (const posting of scrape.jobs) {
       try {
         const res = await persistIngestedJob(posting);
         saved++;
+        if (res.created) created++;
         if (res.embedded) embedded++;
+        statuses.push(res.created ? "new" : "existing");
       } catch (error) {
         console.error("[career-pages] Failed to persist job:", error);
         failed++;
+        statuses.push("failed");
       }
     }
 
@@ -137,14 +162,17 @@ export async function POST(request: Request) {
         fetched: scrape.fetched,
         selected: scrape.selected,
         saved,
+        created,
+        updated: saved - created,
         embedded,
         failed,
-        preview: scrape.jobs.slice(0, 12).map((job) => ({
+        preview: scrape.jobs.slice(0, 12).map((job, i) => ({
           title: job.title,
           company: job.company,
           location: job.location ?? null,
           remoteType: job.remoteType,
           applicationUrl: job.applicationUrl,
+          status: statuses[i] ?? "existing",
         })),
       },
       { headers }
@@ -198,7 +226,7 @@ export async function PUT(request: Request) {
   } catch (error) {
     const message =
       error instanceof Error && error.message === "Source schedule limit reached."
-        ? "Maximum 10 active source schedules reached. Disable an older schedule first."
+        ? "Maximum 50 active source schedules reached. Disable an older schedule first."
         : "Could not save career page schedule.";
     return NextResponse.json({ error: message }, { status: 422, headers });
   }

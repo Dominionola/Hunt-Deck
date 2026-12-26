@@ -44,6 +44,21 @@ interface ScrapedPreviewItem {
   location: string | null;
   remoteType: string;
   applicationUrl: string;
+  status?: "new" | "existing" | "failed";
+}
+
+type ScrapedSites = Record<string, { roles: number; lastScrapedAt: string }>;
+
+function siteHost(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+
+function formatScrapedDate(iso: string): string {
+  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
 const syncResultSchema = z.object({
@@ -54,6 +69,8 @@ const syncResultSchema = z.object({
   fetched: z.number().int().nonnegative(),
   selected: z.number().int().nonnegative(),
   saved: z.number().int().nonnegative(),
+  created: z.number().int().nonnegative().optional(),
+  updated: z.number().int().nonnegative().optional(),
   embedded: z.number().int().nonnegative(),
   failed: z.number().int().nonnegative(),
   preview: z.array(
@@ -63,6 +80,7 @@ const syncResultSchema = z.object({
       location: z.string().nullable(),
       remoteType: z.string(),
       applicationUrl: z.string(),
+      status: z.enum(["new", "existing", "failed"]).optional(),
     })
   ),
 });
@@ -82,6 +100,7 @@ export function CareerPageScraper() {
   const [curated, setCurated] = useState<CuratedCareerSource[]>([]);
   const [schedules, setSchedules] = useState<CareerScheduleItem[]>([]);
   const [schedulingEnabled, setSchedulingEnabled] = useState(false);
+  const [scrapedSites, setScrapedSites] = useState<ScrapedSites>({});
   const [loadingConfig, setLoadingConfig] = useState(true);
 
   const [state, setState] = useState<{
@@ -103,10 +122,12 @@ export function CareerPageScraper() {
         curated?: CuratedCareerSource[];
         schedules?: CareerScheduleItem[];
         schedulingEnabled?: boolean;
+        scrapedSites?: ScrapedSites;
       };
       setCurated(data.curated ?? []);
       setSchedules(data.schedules ?? []);
       setSchedulingEnabled(Boolean(data.schedulingEnabled));
+      setScrapedSites(data.scrapedSites ?? {});
     } catch {
       // Keep manual form usable even if initial fetch fails
     } finally {
@@ -126,11 +147,13 @@ export function CareerPageScraper() {
           curated?: CuratedCareerSource[];
           schedules?: CareerScheduleItem[];
           schedulingEnabled?: boolean;
+          scrapedSites?: ScrapedSites;
         }) => {
           if (!active) return;
           setCurated(data.curated ?? []);
           setSchedules(data.schedules ?? []);
           setSchedulingEnabled(Boolean(data.schedulingEnabled));
+      setScrapedSites(data.scrapedSites ?? {});
         }
       )
       .catch(() => {
@@ -279,11 +302,12 @@ export function CareerPageScraper() {
       }
 
       const synced = syncResultSchema.parse(payload);
+      void loadConfig();
       setState({
         busy: false,
         message:
           synced.saved > 0
-            ? `${synced.companyName} (${synced.strategy}): ${synced.fetched} roles discovered, ${synced.saved} saved to database, ${synced.embedded} newly embedded.`
+            ? `${synced.companyName} (${synced.strategy}): ${synced.fetched} roles found — ${synced.created ?? 0} new saved to database, ${synced.updated ?? synced.saved} already in database (refreshed), ${synced.embedded} newly embedded, ${synced.failed} failed. New and refreshed roles are live in Job discovery.`
             : `${synced.companyName}: scanned page (${synced.strategy}), found 0 active openings right now.`,
         preview: synced.preview,
       });
@@ -452,6 +476,9 @@ export function CareerPageScraper() {
     }
   };
 
+  const scrapedCurated = curated.filter((item) => scrapedSites[siteHost(item.url)]);
+  const freshCurated = curated.filter((item) => !scrapedSites[siteHost(item.url)]);
+
   return (
     <section className={panel} aria-labelledby="career-pages-heading">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -504,7 +531,12 @@ export function CareerPageScraper() {
           <div className="mt-2 h-20 animate-pulse rounded-2xl bg-background-secondary-default" />
         ) : (
           <ul className="mt-2 grid gap-2.5 sm:grid-cols-2">
-            {curated.map((item) => {
+            {freshCurated.length === 0 && (
+              <li className="rounded-2xl border border-separator-border bg-background-secondary-default p-4 text-caption-1-regular text-text-secondary sm:col-span-2">
+                All verified portals have been scraped — see “Already scraped” below.
+              </li>
+            )}
+            {freshCurated.map((item) => {
               const isScheduled = schedules.some((s) => s.enabled && s.url === item.url);
               return (
                 <li
@@ -520,6 +552,16 @@ export function CareerPageScraper() {
                     </div>
                     <p className="mt-1 text-caption-1-regular text-text-secondary">{item.focus}</p>
                     <p className="mt-1 truncate text-caption-1-regular text-text-tertiary">{item.url}</p>
+                    {(() => {
+                      const scraped = scrapedSites[siteHost(item.url)];
+                      return (
+                        <p className="mt-1 text-caption-1-semibold text-text-secondary">
+                          {scraped
+                            ? `Scraped · ${scraped.roles} role${scraped.roles === 1 ? "" : "s"} in database · last ${formatScrapedDate(scraped.lastScrapedAt)}`
+                            : "Not scraped yet"}
+                        </p>
+                      );
+                    })()}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <Button
@@ -563,6 +605,62 @@ export function CareerPageScraper() {
           </ul>
         )}
       </div>
+
+      {/* Already-scraped portals, collapsed so the list stays uncluttered.
+          Re-scrape any time; scheduling (below) re-checks automatically. */}
+      {scrapedCurated.length > 0 && (
+        <div className="mt-4">
+          <p className="text-caption-1-semibold text-text-secondary">
+            Already scraped ({scrapedCurated.length})
+          </p>
+          <ul className="mt-2 grid gap-2.5">
+            {scrapedCurated.map((item) => {
+              const scraped = scrapedSites[siteHost(item.url)];
+              const isScheduled = schedules.some((s) => s.enabled && s.url === item.url);
+              return (
+                <li
+                  key={item.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-separator-border bg-background-secondary-default p-3"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-body-2-medium text-text-primary">{item.companyName}</p>
+                    <p className="text-caption-1-regular text-text-secondary">
+                      {scraped
+                        ? `${scraped.roles} role${scraped.roles === 1 ? "" : "s"} in database · last scraped ${formatScrapedDate(scraped.lastScrapedAt)}${isScheduled ? " · auto-checking scheduled" : ""}`
+                        : item.url}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="secondary"
+                      className="min-h-11"
+                      disabled={state.busy}
+                      leadingIcon={RiRefreshLine}
+                      onClick={() => {
+                        setUrl(item.url);
+                        setCompanyName(item.companyName);
+                        setDefaultLocation(item.defaultLocation);
+                        void runScrape(item);
+                      }}
+                    >
+                      Re-scrape
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      className="min-h-11"
+                      disabled={state.busy || !schedulingEnabled || isScheduled}
+                      leadingIcon={RiCalendarCheckLine}
+                      onClick={() => void scheduleCareerUrl(item.url, 24)}
+                    >
+                      {isScheduled ? "Scheduled daily" : "Auto-check daily"}
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
 
       {/* Custom HTTPS career URL form */}
       <form
@@ -658,9 +756,14 @@ export function CareerPageScraper() {
       {/* Preview of newly extracted roles */}
       {state.preview.length > 0 && (
         <div className="mt-4 border-t border-separator-border pt-4">
-          <h3 className="text-body-medium text-text-primary">
-            Extracted open roles ({state.preview.length} shown)
-          </h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-body-medium text-text-primary">
+              Extracted open roles ({state.preview.length} shown)
+            </h3>
+            <ButtonLink href="/dashboard/jobs" variant="secondary" className="min-h-11">
+              View in Job discovery
+            </ButtonLink>
+          </div>
           <ul className="mt-2.5 grid gap-2 sm:grid-cols-2">
             {state.preview.map((role) => (
               <li
@@ -668,7 +771,18 @@ export function CareerPageScraper() {
                 className="flex items-center justify-between gap-3 rounded-xl border border-separator-border p-3"
               >
                 <div className="min-w-0">
-                  <p className="truncate text-body-2-medium text-text-primary">{role.title}</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="truncate text-body-2-medium text-text-primary">{role.title}</p>
+                    {role.status === "new" && (
+                      <Chip variant="caption" color="soft">New in database</Chip>
+                    )}
+                    {role.status === "existing" && (
+                      <Chip variant="caption" color="soft">Already in database</Chip>
+                    )}
+                    {role.status === "failed" && (
+                      <Chip variant="caption" color="soft">Save failed</Chip>
+                    )}
+                  </div>
                   <p className="truncate text-caption-1-regular text-text-secondary">
                     {role.company}
                     {role.location ? ` · ${role.location}` : ""} · {role.remoteType}
@@ -709,6 +823,12 @@ export function CareerPageScraper() {
                   <p className="truncate text-body-2-regular text-text-primary">{item.url}</p>
                   <p className="text-caption-1-regular text-text-secondary">
                     {item.enabled ? `Active · Every ${item.intervalHours}h` : "Disabled"}
+                    {(() => {
+                      const scraped = scrapedSites[siteHost(item.url)];
+                      return scraped
+                        ? ` · Scraped · ${scraped.roles} role${scraped.roles === 1 ? "" : "s"} in database · last ${formatScrapedDate(scraped.lastScrapedAt)}`
+                        : " · Not scraped yet";
+                    })()}
                   </p>
                 </div>
                 {item.enabled ? (

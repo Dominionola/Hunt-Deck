@@ -1,14 +1,29 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { checkServiceHealth } from "@/lib/serviceHealth";
-import { getResumeQueue } from "@/services/queue/resumeQueue";
+import { Queue } from "bullmq";
+import { RESUME_QUEUE, redisConnectionOptions } from "@/services/queue/resumeQueue";
+
+// Fresh BullMQ connection per request: a shared Queue opened in an earlier
+// Workers request is cancelled with that request's I/O context (same socket
+// lifecycle issue as the pg pool in src/lib/db.ts), which made this probe
+// flap. BullMQ's own connection handling also copes with workerd sockets
+// better than a bare ioredis client.
+async function pingRedis() {
+  const queue = new Queue(RESUME_QUEUE, { connection: redisConnectionOptions() });
+  queue.on("error", () => {});
+  try {
+    await queue.getJobCounts("wait", "active");
+  } finally {
+    await queue.close().catch(() => {});
+  }
+}
 
 export async function GET() {
   const timestamp = new Date().toISOString();
   const health = await checkServiceHealth({
     database: () => db.$queryRaw`SELECT 1`,
-    // Probe the configured queue connection rather than an unused lazy cache.
-    redis: () => getResumeQueue().getJobCounts("wait", "active"),
+    redis: pingRedis,
   });
 
   return NextResponse.json({

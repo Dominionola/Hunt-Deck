@@ -76,7 +76,7 @@ it("enforces worker-side authorization before source access", async () => {
   const current = job(); let requests = 0;
   await assert.rejects(processJobIngestion(current as unknown as Job<IngestionJob, IngestionCounts>, {
     authorized: async () => false, allowSource: async () => true,
-    fetchBoard: async () => { requests++; throw new Error(); }, persist: async () => ({ id: "id", embedded: false }),
+    fetchBoard: async () => { requests++; throw new Error(); }, persist: async () => ({ id: "id", embedded: false, created: true }),
   }), UnrecoverableError);
   assert.equal(requests, 0);
 });
@@ -85,7 +85,7 @@ it("reports exact saved/failed counts and logs only numbers", async () => {
   const board = await fetchPublicBoard(source, async () => Response.json({ jobs: [posting, { ...posting, id: 2 }, {}] }));
   const result = await processJobIngestion(current as unknown as Job<IngestionJob, IngestionCounts>, {
     authorized: async () => true, allowSource: async () => true, fetchBoard: async () => board,
-    persist: async () => { if (++writes === 2) throw new Error("PRIVATE_JOB_CANARY"); return { id: "id", embedded: true }; },
+    persist: async () => { if (++writes === 2) throw new Error("PRIVATE_JOB_CANARY"); return { id: "id", embedded: true, created: true }; },
   });
   assert.deepEqual(result, { fetched: 3, selected: 3, saved: 1, failed: 2, embedded: 1, sourcesFailed: 0, incompleteSources: 0 });
   assert.equal(current.logs.join("").includes("CANARY"), false);
@@ -94,7 +94,7 @@ it("retries transient source failures with a fixed content-free error", async ()
   const current = job();
   await assert.rejects(processJobIngestion(current as unknown as Job<IngestionJob, IngestionCounts>, {
     authorized: async () => true, allowSource: async () => true,
-    fetchBoard: async () => { throw new BoardRequestError(true); }, persist: async () => ({ id: "id", embedded: false }),
+    fetchBoard: async () => { throw new BoardRequestError(true); }, persist: async () => ({ id: "id", embedded: false, created: true }),
   }), /^Error: Job ingestion temporarily unavailable\.$/);
   assert.deepEqual(JSON.parse(current.logs[0]), { fetched: 0, selected: 0, saved: 0, failed: 0, embedded: 0, sourcesFailed: 1, incompleteSources: 0 });
 });
@@ -109,7 +109,7 @@ it("resumes after the last saved batch without retaining listing text in queue p
       if (offset === 0) return { ...board, incomplete: true, nextOffset: 200 };
       if (!interrupted) { interrupted = true; throw new BoardRequestError(true); }
       return { ...board, jobs: [], fetched: 0, selected: 0, nextOffset: null };
-    }, persist: async () => { writes++; return { id: "id", embedded: true }; } };
+    }, persist: async () => { writes++; return { id: "id", embedded: true, created: true }; } };
   await assert.rejects(processJobIngestion(current as unknown as Job<IngestionJob, IngestionCounts>, deps), /temporarily unavailable/);
   assert.deepEqual(offsets, [0, 200]); assert.equal(writes, 1);
   assert.equal(JSON.stringify(progress).includes("Synthetic Engineer"), false);
@@ -123,7 +123,7 @@ it("stops at the per-source budget and reports incomplete coverage", async () =>
   const result = await processJobIngestion(job() as unknown as Job<IngestionJob, IngestionCounts>, {
     authorized: async () => true, allowSource: async () => true,
     fetchBoard: async (_source: IngestionSource, _fetcher, offset = 0) => { offsets.push(offset); return { ...board, incomplete: true, nextOffset: offset + 200 }; },
-    persist: async () => ({ id: "id", embedded: false }),
+    persist: async () => ({ id: "id", embedded: false, created: true }),
   });
   assert.deepEqual(offsets, [0, 200, 400, 600, 800]); assert.equal(result.incompleteSources, 1);
 });
@@ -133,6 +133,6 @@ it("retries rather than advancing when Redis cannot save a checkpoint", async ()
     updateProgress: async () => { throw new Error("PRIVATE_REDIS_CANARY"); }, log: async () => {} };
   await assert.rejects(processJobIngestion(current as unknown as Job<IngestionJob, IngestionCounts>, {
     authorized: async () => true, allowSource: async () => true, fetchBoard: async () => board,
-    persist: async () => ({ id: "id", embedded: false }),
+    persist: async () => ({ id: "id", embedded: false, created: true }),
   }), /^Error: Job ingestion temporarily unavailable\.$/);
 });

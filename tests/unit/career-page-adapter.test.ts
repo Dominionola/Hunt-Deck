@@ -322,7 +322,7 @@ test("processCareerPageIngestion validates authorization, rate limits, and persi
     }),
     persist: async (job) => {
       persisted.push(job.title);
-      return { id: "job_1", embedded: true };
+      return { id: "job_1", embedded: true, created: true };
     },
   });
 

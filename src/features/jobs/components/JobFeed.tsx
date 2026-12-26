@@ -446,7 +446,7 @@ export function JobFeed() {
         fetch(`/api/jobs/remote-feeds?provider=jobicy&limit=8${remoteQuery}`, { signal }),
         fetch(`/api/jobs/remote-feeds?provider=arbeitnow&limit=8${remoteQuery}${globalLoc.replace("&location=", "&geo=")}`, { signal }),
         fetch(`/api/jobs/remote-feeds?provider=remotive&limit=8${remoteQuery}`, { signal }),
-        fetch(`/api/jobs/global-search?limit=8${remoteQuery}${globalLoc}`, { signal }),
+        fetch(`/api/jobs/global-search?limit=8&q=${encodeURIComponent(baseQuery)}${globalLoc}`, { signal }),
         fetch(`/api/jobs/hacker-news?limit=10${query ? `&search=${encodeURIComponent(query)}` : ""}`, { signal }),
         ...(selectedLocations[0]
           ? [
@@ -575,9 +575,19 @@ export function JobFeed() {
         (item) => `${item.company.trim().toLowerCase()}::${item.title.trim().toLowerCase()}`
       )
     );
-    const supplementalItems = (supplementalQuery.data ?? []).filter(
-      (item) => !localKeys.has(`${item.company.trim().toLowerCase()}::${item.title.trim().toLowerCase()}`)
-    );
+    const queryTerm = query.trim().toLowerCase();
+    const supplementalItems = (supplementalQuery.data ?? []).filter((item) => {
+      if (localKeys.has(`${item.company.trim().toLowerCase()}::${item.title.trim().toLowerCase()}`)) {
+        return false;
+      }
+      // With an active search, drop external listings that ignore or loosely
+      // interpret the query term so off-topic roles cannot outrank matches.
+      if (!queryTerm) return true;
+      return (
+        item.title.toLowerCase().includes(queryTerm) ||
+        item.company.toLowerCase().includes(queryTerm)
+      );
+    });
     const allMerged = [...localItems, ...supplementalItems];
 
     const excludedList = excludedKeywords
@@ -667,6 +677,7 @@ export function JobFeed() {
     return interleaveAndRankFeed(scoredFiltered);
   }, [
     feedQuery.data,
+    query,
     sourceFilter,
     sortBy,
     excludedKeywords,
@@ -1353,6 +1364,15 @@ export function JobFeed() {
                     ? "Edit your location or work arrangement preferences, try another search, or browse recent listings."
                     : "Try another search or adjust your filters. New opportunities will appear here as they become available."}
               </p>
+              {hiddenJobIds.size > 0 && (
+                <button
+                  type="button"
+                  onClick={unhideAllJobs}
+                  className="mt-3 w-fit font-semibold text-text-secondary underline outline-none hover:text-text-primary focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                >
+                  {hiddenJobIds.size} hidden {hiddenJobIds.size === 1 ? "listing is" : "listings are"} excluded from these results — Show
+                </button>
+              )}
               <div className="mt-4 flex flex-wrap gap-2">
                 <Button variant="primary" className="min-h-11" onClick={() => setDrawerOpen(true)}>
                   Edit preferences
