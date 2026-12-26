@@ -129,6 +129,14 @@ export const CURATED_CAREER_PAGES: readonly CuratedCareerPage[] = [
     focus: "Capitec Bank roles via SuccessFactors RMK search",
     defaultLocation: "Stellenbosch, Western Cape, South Africa",
   },
+  {
+    id: "alpaca-greenhouse",
+    companyName: "Alpaca",
+    url: "https://alpaca.markets/hiring",
+    region: "Global (Remote)",
+    focus: "Alpaca brokerage/API roles via its Greenhouse board (found via We Work Remotely)",
+    defaultLocation: "Remote",
+  },
 ];
 
 export type CareerPageExtractionStrategy =
