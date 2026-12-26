@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   RiAddLine,
@@ -38,6 +38,7 @@ import {
   type WeakBulletFlag,
 } from "@/services/parsing/hireabilityScorer";
 import type { PipelineApplication } from "@/features/applications/types";
+import { findDuplicateExperience, findDuplicateProject } from "@/lib/resumeEntries";
 
 interface ResumeHubClientProps {
   initialMasterResume: MasterResumeHealthSummary | null;
@@ -69,6 +70,9 @@ export function ResumeHubClient({
     initialMasterResume?.parsedData.location ?? ""
   );
   const [savingMaster, setSavingMaster] = useState(false);
+  // Synchronous in-flight guard: state updates are async, so two fast clicks
+  // on "Add to Master Resume" could both pass the disabled check otherwise.
+  const savingEntryRef = useRef(false);
 
   // Resume Coach (Guided Bullet & Summary Rewriter) state
   const [coachModalOpen, setCoachModalOpen] = useState(false);
@@ -614,7 +618,28 @@ export function ResumeHubClient({
   };
 
   const handleSaveNewEntry = async () => {
-    if (!masterResume || !draftedEntryPreview) return;
+    if (!masterResume || !draftedEntryPreview || savingEntryRef.current) return;
+
+    // Never prepend a duplicate: adding the same project/role twice used to
+    // silently create repeated entries (e.g. two "HuntDeck" projects).
+    if (entryType === "project") {
+      const name = entryTitle.trim();
+      if (findDuplicateProject(masterResume.parsedData.projects ?? [], name)) {
+        toast.error("Project Already Exists", {
+          description: `"${name}" is already in your Master Resume. Edit or remove the existing entry instead.`,
+        });
+        return;
+      }
+    } else {
+      const company = entryOrganization.trim() || "Independent";
+      const title = entryTitle.trim();
+      if (findDuplicateExperience(masterResume.parsedData.experience ?? [], company, title)) {
+        toast.error("Role Already Exists", {
+          description: `"${title}" at ${company} is already in your Master Resume. Edit the existing entry instead.`,
+        });
+        return;
+      }
+    }
 
     const existingSkills = masterResume.parsedData.skills ?? [];
     const addedSkills =
@@ -659,6 +684,7 @@ export function ResumeHubClient({
             ],
           };
 
+    savingEntryRef.current = true;
     setSavingMaster(true);
     try {
       const res = await fetch("/api/resumes", {
@@ -691,6 +717,7 @@ export function ResumeHubClient({
         description: "Could not add entry to Master Resume.",
       });
     } finally {
+      savingEntryRef.current = false;
       setSavingMaster(false);
     }
   };

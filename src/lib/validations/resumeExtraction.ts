@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { extractionWarningSchema } from "./resume";
+import { dedupeExperience, dedupeProjects } from "@/lib/resumeEntries";
 
 type ExtractionWarning = z.infer<typeof extractionWarningSchema>;
 
@@ -65,6 +66,16 @@ export function normalizeMissingResumeFields(value: unknown): unknown {
       }
       return item;
     });
+  }
+  // Defensive dedupe: extracted data must never repeat the same project or
+  // role (duplicate entries render everywhere as-is). Keeps first occurrence.
+  if (Array.isArray(output.projects)) {
+    output.projects = dedupeProjects(output.projects as Array<{ name?: string | null }>);
+  }
+  if (Array.isArray(output.experience)) {
+    output.experience = dedupeExperience(
+      output.experience as Array<{ company?: string | null; title?: string | null; startDate?: string | null }>
+    );
   }
   if (warnings.size) output.extractionWarnings = [...warnings];
   return output;
