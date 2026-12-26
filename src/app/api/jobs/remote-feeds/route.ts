@@ -6,6 +6,7 @@ import { fetchHimalayasJobs } from "@/services/jobs/adapters/himalayasAdapter";
 import { fetchJobicyJobs } from "@/services/jobs/adapters/jobicyAdapter";
 import { fetchArbeitnowJobs } from "@/services/jobs/adapters/arbeitnowAdapter";
 import { fetchRemotiveJobs } from "@/services/jobs/adapters/remotiveAdapter";
+import { fetchWeWorkRemotelyJobs } from "@/services/jobs/adapters/weWorkRemotelyAdapter";
 import { BoardRequestError } from "@/services/jobs/adapters/publicBoard";
 import { persistScrapedJobsBestEffort } from "@/services/jobs/persistScrapedBatch";
 import { getOrSetCached } from "@/lib/cache";
@@ -99,6 +100,22 @@ export async function GET(request: Request) {
 
         if (parsed.data.provider === "remotive") {
           const result = await fetchRemotiveJobs({
+            query: parsed.data.q,
+            limit: parsed.data.limit,
+          });
+          await persistScrapedJobsBestEffort(result.items);
+          return {
+            success: true as const,
+            provider: result.provider,
+            totalAvailable: result.totalAvailable,
+            nextCursor: result.nextCursor,
+            hasMore: result.hasMore,
+            items: result.items,
+          };
+        }
+
+        if (parsed.data.provider === "weworkremotely") {
+          const result = await fetchWeWorkRemotelyJobs({
             query: parsed.data.q,
             limit: parsed.data.limit,
           });

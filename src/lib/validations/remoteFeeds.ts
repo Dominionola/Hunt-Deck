@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const remoteFeedProviderSchema = z.enum(["himalayas", "jobicy", "arbeitnow", "remotive"]);
+export const remoteFeedProviderSchema = z.enum(["himalayas", "jobicy", "arbeitnow", "remotive", "weworkremotely"]);
 export type RemoteFeedProvider = z.infer<typeof remoteFeedProviderSchema>;
 
 export const remoteFeedQuerySchema = z.object({

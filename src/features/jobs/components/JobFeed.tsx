@@ -438,6 +438,7 @@ export function JobFeed() {
         jobicySettled,
         arbeitnowSettled,
         remotiveSettled,
+        weworkremotelySettled,
         globalSettled,
         hnSettled,
       ] = await Promise.allSettled([
@@ -446,6 +447,7 @@ export function JobFeed() {
         fetch(`/api/jobs/remote-feeds?provider=jobicy&limit=8${remoteQuery}`, { signal }),
         fetch(`/api/jobs/remote-feeds?provider=arbeitnow&limit=8${remoteQuery}${globalLoc.replace("&location=", "&geo=")}`, { signal }),
         fetch(`/api/jobs/remote-feeds?provider=remotive&limit=8${remoteQuery}`, { signal }),
+        fetch(`/api/jobs/remote-feeds?provider=weworkremotely&limit=8${remoteQuery}`, { signal }),
         fetch(`/api/jobs/global-search?limit=8&q=${encodeURIComponent(baseQuery)}${globalLoc}`, { signal }),
         fetch(`/api/jobs/hacker-news?limit=10${query ? `&search=${encodeURIComponent(query)}` : ""}`, { signal }),
         ...(selectedLocations[0]
@@ -481,6 +483,7 @@ export function JobFeed() {
         [jobicySettled, "Remote Worldwide"],
         [arbeitnowSettled, "International & EU"],
         [remotiveSettled, "Remote & Non-Tech"],
+        [weworkremotelySettled, "We Work Remotely"],
         [globalSettled, "Global Search"],
       ] as const) {
         if (remoteSettled.status === "fulfilled" && remoteSettled.value.ok) {
