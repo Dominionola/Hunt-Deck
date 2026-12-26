@@ -92,6 +92,13 @@ export function CompanyContactsCard({
     const domain = resolveCompanyDomain(resolvedCompanyName);
     const predictedEmail = domain ? formatEmailWithPattern(cleanName, domain, "{first}.{last}") : "";
 
+    // Persist the manual find into the shared directory (best-effort).
+    void fetch("/api/contacts/save", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ companyName: resolvedCompanyName, fullName: cleanName, title: cleanTitle }),
+    }).catch(() => {});
+
     setActiveContactForOutreach({
       id: `manual-${Date.now()}`,
       fullName: cleanName,
@@ -360,6 +367,11 @@ export function CompanyContactsCard({
                             ? "Executive Sponsor"
                             : "Team Lead / Peer"}
                       </span>
+                      {contact.saved && (
+                        <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-[#FAF7F0] text-[#16213A] border border-[#E5E1D8]">
+                          Saved contact
+                        </span>
+                      )}
                     </div>
 
                     <p className="text-[11px] text-[#5B6478] mt-0.5 leading-snug">

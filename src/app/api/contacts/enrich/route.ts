@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getAuthenticatedUser } from "@/services/auth/serverAuth";
 import { verifySameOrigin } from "@/lib/security/originCheck";
 import { enrichCompanyContactsWithShortcuts } from "@/services/contacts/contactIntelligenceService";
+import { listSavedContacts, mergeContacts, persistContacts } from "@/services/contacts/contactDirectoryService";
 import { getPrimaryResume, getUserResumes } from "@/services/db/resumeService";
 import { resumeParsedDataSchema } from "@/lib/validations/resume";
 import { calculateTotalExperienceYears, isBulletQuantified } from "@/services/parsing/hireabilityScorer";
@@ -57,6 +58,16 @@ export async function POST(request: Request) {
       getPrimaryResume(user.id).then(async (r) => r ?? (await getUserResumes(user.id))[0] ?? null),
     ]);
 
+    // Persist discovered people into the shared directory and merge back
+    // anything saved previously (even if live providers returned nothing).
+    let contacts = bundle.contacts;
+    try {
+      await persistContacts(bundle.contacts, bundle.resolvedCompanyName);
+      contacts = mergeContacts(await listSavedContacts(bundle.resolvedCompanyName), bundle.contacts);
+    } catch {
+      contacts = bundle.contacts;
+    }
+
     let candidateContext: {
       fullName: string;
       topSkills: string[];
@@ -88,7 +99,8 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         success: true,
-        contacts: bundle.contacts,
+        contacts,
+        savedCount: contacts.filter((c) => c.saved).length,
         searchShortcuts: bundle.searchShortcuts,
         companyLinkedInUrl: bundle.companyLinkedInUrl,
         resolvedCompanyName: bundle.resolvedCompanyName,

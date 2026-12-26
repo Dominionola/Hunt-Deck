@@ -35,6 +35,8 @@ export interface EnrichedContact extends DiscoveredContact {
   confidenceScore: number; // 0 - 100
   source: "job_description" | "hunter_io" | "apollo_io" | "pattern_inferred";
   isDismissed: boolean;
+  /** True when this person already exists in the persisted contacts directory. */
+  saved?: boolean;
 }
 
 export interface OutreachDraft {
