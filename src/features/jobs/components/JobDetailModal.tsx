@@ -19,6 +19,7 @@ import {
 import { CompatibilityRating } from "@/components/application/compatibility-rating/compatibility-rating";
 import type { JobCardData } from "./JobCard";
 import { CompanyContactsCard } from "./CompanyContactsCard";
+import { applyLinkLabel } from "@/services/jobs/applySource";
 
 interface JobDetailModalProps {
   job: JobCardData | null;
@@ -134,7 +135,7 @@ export function JobDetailModal({ job, onClose, onTailor }: JobDetailModalProps) 
               trailingIcon={RiExternalLinkLine}
               className="min-h-11"
             >
-              View Original Posting
+              {applyLinkLabel(job.applicationUrl, "View Original Posting")}
             </ButtonLink>
 
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">

@@ -18,6 +18,56 @@ import type { RawIngestedJob } from "./types";
 
 const WWR_RSS_ENDPOINT = "https://weworkremotely.com/remote-jobs.rss";
 
+const WWR_BOARD_HOST = /(^|\.)weworkremotely\.com$/i;
+const NON_EMPLOYER_HOST = /(facebook\.com|twitter\.com|x\.com|linkedin\.com|instagram\.com|youtube\.com|youtu\.be|google\.com|googleapis\.com|gstatic\.com|imgix\.net|amazonaws\.com|w3\.org|substack\.com|bit\.ly|t\.me|apple\.com)/i;
+const DIRECT_APPLY_TEXT = /(original job posting|original posting|original link|job posting|apply now|apply here|apply for this|application link|apply link|to apply)/i;
+const DIRECT_ATS_HOST = /(greenhouse\.io|lever\.co|ashbyhq\.com|workable\.com|smartrecruiters\.com|myworkdayjobs\.com|breezy\.hr|recruitee\.com|teamtailor\.com|personio\.(de|com)|bamboohr\.com|jobvite\.com|icims\.com|taleo\.net|zohorecruit\.com|notion\.site|app\.notion\.com|typeform\.com|forms\.gle)/i;
+
+function isGenericCareersIndex(url: URL): boolean {
+  const p = url.pathname.replace(/\/+$/, "").toLowerCase();
+  return /(\/careers|\/jobs|\/positions|\/openings|\/vacancies|\/join-us|^)$/.test(p);
+}
+
+/**
+ * The RSS "To apply" link always routes back through We Work Remotely.
+ * Some employers also include the original posting/application link in the
+ * description (Notion posting, ATS, form). Prefer that direct employer link
+ * when present so seekers don't have to hop through the job board; otherwise
+ * fall back to the WWR listing.
+ */
+export function pickDirectPostingUrl(descriptionHtml: string): string | null {
+  const anchors: Array<{ href: string; text: string }> = [];
+  for (const match of descriptionHtml.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
+    anchors.push({
+      href: decodeHtmlEntities(match[1]!),
+      text: plainJobText(decodeHtmlEntities(match[2] ?? "")),
+    });
+  }
+  const candidates = anchors.map((a) => ({ ...a, url: safeHttpsUrl(a.href) ?? safeHttpsUrl(a.href.replace(/^http:\/\//i, "https://")) }))
+    .filter((a): a is { href: string; text: string; url: string } => Boolean(a.url))
+    .filter((a) => {
+      try {
+        const host = new URL(a.url).hostname;
+        return !WWR_BOARD_HOST.test(host) && !NON_EMPLOYER_HOST.test(host);
+      } catch {
+        return false;
+      }
+    });
+
+  for (const anchor of candidates) {
+    if (DIRECT_APPLY_TEXT.test(anchor.text)) return anchor.url;
+  }
+  for (const anchor of candidates) {
+    try {
+      const url = new URL(anchor.url);
+      if (DIRECT_ATS_HOST.test(url.hostname) && !isGenericCareersIndex(url)) return anchor.url;
+    } catch {
+      // ignore malformed candidate
+    }
+  }
+  return null;
+}
+
 export type WeWorkRemotelyNormalizedJob = RawIngestedJob & {
   provider: "weworkremotely";
   techStack: string[];
@@ -40,13 +90,17 @@ export function splitWwrTitle(rawTitle: string): { company: string | null; title
 
 /** Parses one RSS <item> block into a normalized job, or null if unusable. */
 export function normalizeWwrItem(block: string): WeWorkRemotelyNormalizedJob | null {
-  const applicationUrl = safeHttpsUrl(decodeHtmlEntities(tagText(block, "link")));
-  if (!applicationUrl) return null;
+  const boardUrl = safeHttpsUrl(decodeHtmlEntities(tagText(block, "link")));
+  if (!boardUrl) return null;
 
+  const rawDescriptionHtml = decodeHtmlEntities(tagText(block, "description"));
   const { company: titleCompany, title: rawTitle } = splitWwrTitle(decodeHtmlEntities(tagText(block, "title")));
   const title = plainJobText(rawTitle).slice(0, 300);
-  const description = plainJobText(decodeHtmlEntities(tagText(block, "description")));
+  const description = plainJobText(rawDescriptionHtml);
   if (!title || description.length < 20) return null;
+  // Prefer the employer's own posting link when the item carries one;
+  // otherwise the application link stays on the WWR listing.
+  const applicationUrl = pickDirectPostingUrl(rawDescriptionHtml) ?? boardUrl;
 
   const company = resolveDisplayCompanyName((titleCompany ?? "We Work Remotely").trim(), description).slice(0, 200);
   if (!company) return null;

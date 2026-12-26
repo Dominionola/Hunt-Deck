@@ -14,6 +14,7 @@ import {
 } from "@phosphor-icons/react";
 import { toast } from "@/components/base/toast/toast";
 import type { RemoteFeedProvider } from "@/lib/validations/remoteFeeds";
+import { applyLinkLabel } from "@/services/jobs/applySource";
 
 interface RemoteFeedItem {
   provider: RemoteFeedProvider;
@@ -440,7 +441,7 @@ export function RemoteFeedsBrowser() {
                       rel="noopener noreferrer"
                       className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#FAF7F0] hover:bg-[#FAF7F0]/80 text-[#16213A] border border-[#E5E1D8] transition-colors active:scale-[0.98]"
                     >
-                      <span>Apply on {provider === "himalayas" ? "Himalayas" : "Jobicy"}</span>
+                      <span>{applyLinkLabel(item.applicationUrl, `Apply on ${provider === "himalayas" ? "Himalayas" : "Jobicy"}`)}</span>
                       <ArrowSquareOut size={13} />
                     </a>
 

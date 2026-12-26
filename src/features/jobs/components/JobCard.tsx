@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { applyLinkLabel } from "@/services/jobs/applySource";
 import { Buildings, MapPin, ArrowSquareOut, CheckCircle } from "@phosphor-icons/react";
 import { CompatibilityRating } from "@/components/application/compatibility-rating/compatibility-rating";
 
@@ -117,7 +118,7 @@ export function JobCard({ job, onSelect, onTailor }: JobCardProps) {
           onClick={(e) => e.stopPropagation()}
           className="inline-flex items-center space-x-1 text-[#5B6478] hover:text-[#16213A] transition-colors"
         >
-          <span>ATS Direct Link</span>
+          <span>{applyLinkLabel(job.applicationUrl, "View original posting")}</span>
           <ArrowSquareOut size={12} />
         </a>
 

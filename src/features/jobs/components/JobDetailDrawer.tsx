@@ -13,6 +13,7 @@ import {
 import { SkeletonText } from "@/components/base/skeleton/skeleton";
 import { CompatibilityRating } from "@/components/application/compatibility-rating/compatibility-rating";
 import type { JobListing } from "@/lib/validations/jobListing";
+import { applyLinkLabel } from "@/services/jobs/applySource";
 
 export type DrawerJobItem = JobListing & {
   description?: string;
@@ -167,7 +168,7 @@ export function JobDetailDrawer({
               className="min-h-11"
               trailingIcon={RiExternalLinkLine}
             >
-              {job.applicationUrl.startsWith("mailto:") ? "Email Founder" : "View posting"}
+              {job.applicationUrl.startsWith("mailto:") ? "Email Founder" : applyLinkLabel(job.applicationUrl, "View posting")}
             </ButtonLink>
 
             {job.publicSlug ? (

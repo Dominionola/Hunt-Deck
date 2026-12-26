@@ -37,6 +37,7 @@ import { jobListingResponseSchema, jobListingSchema } from "@/lib/validations/jo
 import type { ProfilePreferencesInput } from "@/lib/validations/profile";
 import { getJobFreshness, POPULAR_TECH_STACK_FILTERS } from "@/services/jobs/techStackExtractor";
 import { expandLocationSearchTerms, isGlobalRemoteLocationTag } from "@/services/jobs/locationFilter";
+import { applyLinkLabel } from "@/services/jobs/applySource";
 import {
   detectDirectAtsFromUrl,
   extractCompanyOneLiner,
@@ -1582,7 +1583,7 @@ export function JobFeed() {
                         className="min-h-11"
                         trailingIcon={RiExternalLinkLine}
                       >
-                        {job.applicationUrl.startsWith("mailto:") ? "Email Founder" : "View posting"}
+                        {job.applicationUrl.startsWith("mailto:") ? "Email Founder" : applyLinkLabel(job.applicationUrl, "View posting")}
                         <span className="sr-only"> (opens in a new tab)</span>
                       </ButtonLink>
                       {job.publicSlug ? (
