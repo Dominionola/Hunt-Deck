@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
+import { randomUUID } from "node:crypto";
 import { getAuthenticatedUser } from "@/services/auth/serverAuth";
 import { verifySameOrigin } from "@/lib/security/originCheck";
+import { recordServerFeedbackEvent } from "@/services/feedbackLoop/service";
 import { getPrimaryResume, getUserResumes } from "@/services/db/resumeService";
 import { db } from "@/lib/db";
 import {
@@ -40,6 +42,9 @@ export async function POST(request: Request) {
     );
   }
 
+  let tailorAttemptId: string | null = null;
+  let tailorSubjectId: string | null = null;
+
   try {
     const json = await request.json();
     const parsed = generateTailorSchema.safeParse(json);
@@ -52,11 +57,23 @@ export async function POST(request: Request) {
     }
 
     const { jobTitle, company, jobDescription, tone, applicationId } = parsed.data;
+    tailorAttemptId = applicationId
+      ? `application:${applicationId}:tailor_resume`
+      : `tailor:${randomUUID()}`;
+    tailorSubjectId = applicationId ?? null;
 
     // Pre-LLM Guard: verify safe intake parameters and block malicious prompt injections
     assertSafeLlmIntake(jobDescription, { context: "tailor_jobDescription" });
     assertSafeLlmIntake(jobTitle, { context: "tailor_jobTitle" });
     assertSafeLlmIntake(company, { context: "tailor_company" });
+
+    await recordServerFeedbackEvent(user, {
+      step: "tailor_resume",
+      attemptId: tailorAttemptId,
+      kind: "START",
+      subjectId: tailorSubjectId ?? undefined,
+      metadata: { entry: "tailor_generate" },
+    });
 
     // 2. Resolve Candidate Master Profile
     let candidate: ResumeParsedData = parsed.data.candidateProfile as ResumeParsedData;
@@ -164,6 +181,19 @@ export async function POST(request: Request) {
       }
     }
 
+    if (tailorAttemptId) {
+      await recordServerFeedbackEvent(user, {
+        step: "tailor_resume",
+        attemptId: tailorAttemptId,
+        kind: "FINISH",
+        success: true,
+        expectedCount: 1,
+        actualCount: 1,
+        subjectId: tailorSubjectId ?? undefined,
+        metadata: { entry: "tailor_generate" },
+      });
+    }
+
     return NextResponse.json(
       {
         success: true,
@@ -191,6 +221,18 @@ export async function POST(request: Request) {
         },
         { status: 400, headers: { "Cache-Control": "no-store" } }
       );
+    }
+    if (tailorAttemptId) {
+      await recordServerFeedbackEvent(user, {
+        step: "tailor_resume",
+        attemptId: tailorAttemptId,
+        kind: "FINISH",
+        success: false,
+        expectedCount: 1,
+        actualCount: 0,
+        subjectId: tailorSubjectId ?? undefined,
+        metadata: { entry: "tailor_generate" },
+      });
     }
     const msg = "Failed to generate tailored application pack.";
     return NextResponse.json({ error: msg }, { status: 500 });

@@ -68,9 +68,10 @@ model User {
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 
-  profile      Profile?
-  resumes      Resume[]
-  applications Application[]
+  profile          Profile?
+  resumes          Resume[]
+  applications     Application[]
+  feedbackLoopCases FeedbackLoopCase[]
 
   @@map("users")
 }
@@ -315,4 +316,238 @@ model CompanyContact {
 
   @@unique([companyName, fullName, title])
   @@map("company_contacts")
+}
+
+// ---------------------------------------------------------------------------
+// Feedback Loop ("Catch the moment someone gets stuck")
+// One FeedbackLoopCase row = one user (signed-in ID) stuck at one step in one attempt.
+// ---------------------------------------------------------------------------
+
+enum FeedbackLoopEventKind {
+  CLICK
+  ERROR
+  CANCEL
+  START
+  FINISH
+}
+
+enum FeedbackLoopStage {
+  FLAGGED
+  EMAILED
+  CORRECTED
+  FIX_PROPOSED
+  RELEASED
+  NOTIFIED
+  CLOSED
+}
+
+model FeedbackLoopEvent {
+  id          String                 @id @default(cuid())
+  eventId     String                 @unique // app-generated ID shared by analytics + direct reads
+  source      String                 @default("app") // app | posthog
+  signedInId  String
+  step        String
+  attemptId   String
+  kind        FeedbackLoopEventKind
+  occurredAt  DateTime
+  receivedAt  DateTime               @default(now())
+  appVersion  String                 @default("unknown")
+  success     Boolean?
+  expectedCount Int?
+  actualCount Int?
+  subjectId   String?                // opaque app entity ID (e.g. application id) for verification
+  metadata    Json?
+  caseId      String?
+  case        FeedbackLoopCase?      @relation(fields: [caseId], references: [id], onDelete: SetNull)
+
+  @@index([signedInId, step, attemptId])
+  @@index([occurredAt])
+  @@index([receivedAt])
+  @@map("feedback_loop_events")
+}
+
+model FeedbackLoopCase {
+  id              String                @id @default(cuid())
+  signedInId     String
+  userId          String?
+  verifiedEmail   String?
+  identityStatus  String                @default("unmatched") // matched | unmatched
+  step            String
+  attemptId       String
+  subjectId       String?
+  stage           FeedbackLoopStage     @default(FLAGGED)
+  holdReason      String?
+  reason          String
+  expectedResult  String?
+  actualResult    String?
+  expectedCount   Int?
+  actualCount     Int?
+  appVersion      String?
+  evidenceCount   Int                   @default(0)
+  firstSignalAt   DateTime
+  lastSignalAt    DateTime
+  flaggedAt       DateTime              @default(now())
+  verifiedAt      DateTime?
+  verifiedState   String?
+  emailedAt       DateTime?
+  mailbox         String?
+  messageId       String?
+  threadId        String?
+  threadVerifiedAt DateTime?
+  correctedAt     DateTime?
+  correctionText  String?               @db.Text
+  fixProposedAt   DateTime?
+  fixProposalRef  String?
+  releasedAt      DateTime?
+  releaseVersion  String?
+  notifiedAt      DateTime?
+  fixNoticeMailbox String?
+  fixNoticeMessageId String?
+  fixNoticeThreadId String?
+  fixNoticeAt     DateTime?
+  fixNoticeRelease String?
+  reopenedAt      DateTime?
+  reopenCount     Int                   @default(0)
+  closedAt        DateTime?
+  closeReason     String?
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  user            User?                 @relation(fields: [userId], references: [id], onDelete: SetNull)
+  events          FeedbackLoopEvent[]
+  transitions     FeedbackLoopTransition[]
+  emails          FeedbackLoopEmail[]
+
+  @@unique([signedInId, step, attemptId])
+  @@index([stage, updatedAt])
+  @@index([userId])
+  @@map("feedback_loop_cases")
+}
+
+model FeedbackLoopTransition {
+  id        String            @id @default(cuid())
+  caseId    String
+  fromStage FeedbackLoopStage?
+  toStage   FeedbackLoopStage
+  reason    String?
+  actor     String            @default("system")
+  createdAt DateTime          @default(now())
+
+  case      FeedbackLoopCase  @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@index([caseId, createdAt])
+  @@map("feedback_loop_transitions")
+}
+
+model FeedbackLoopEmail {
+  id        String           @id @default(cuid())
+  caseId    String
+  to        String?
+  subject   String
+  body      String           @db.Text
+  status    String           @default("suppressed_test") // suppressed_test | sent | failed
+  error     String?
+  mailbox   String?
+  messageId String?
+  threadId  String?
+  rfcMessageId String?
+  createdAt DateTime         @default(now())
+  sentAt    DateTime?
+
+  case      FeedbackLoopCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@index([caseId])
+  @@index([status])
+  @@map("feedback_loop_emails")
+}
+
+model FeedbackLoopState {
+  id                  String    @id @default("singleton")
+  mode                String    @default("test") // test | live
+  lastCheckAt         DateTime?
+  nextCheckAt         DateTime?
+  lastStatus          String?   // ok | failed
+  lastError           String?
+  watermark           DateTime?
+  consecutiveFailures Int       @default(0)
+  lastAlertAt         DateTime?
+  approvalAt          DateTime?
+  approvedBy          String?
+  updatedAt           DateTime  @updatedAt
+
+  @@map("feedback_loop_state")
+}
+
+model FeedbackLoopAlert {
+  id        String   @id @default(cuid())
+  kind      String   // check_failed | check_behind
+  message   String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("feedback_loop_alerts")
+}
+
+model FeedbackLoopOptOut {
+  email     String   @id
+  reason    String?
+  createdAt DateTime @default(now())
+
+  @@map("feedback_loop_opt_outs")
+}
+model FeedbackLoopReleaseProof {
+  id             String   @id @default(cuid())
+  step           String
+  releaseVersion String
+  fixProposalRef String
+  verified       Boolean  @default(false)
+  method         String   @default("live_action") // live_action only; merged PR alone is never proof
+  evidence       String?  @db.Text
+  testAccount    String
+  checkedAt      DateTime
+  createdAt      DateTime @default(now())
+
+  @@unique([step, releaseVersion, fixProposalRef])
+  @@index([step, releaseVersion])
+  @@map("feedback_loop_release_proofs")
+}
+
+model FeedbackLoopNotice {
+  id               String    @id @default(cuid())
+  personKey        String // signed-in ID
+  issueKey         String // step:reason
+  releaseVersion   String
+  caseId           String
+  status           String    @default("draft") // draft | sent | failed
+  to               String?
+  subject          String?
+  body             String    @db.Text
+  mailbox          String?
+  messageId        String?
+  threadId         String?
+  rfcMessageId     String?
+  inOriginalThread Boolean   @default(false)
+  error            String?
+  createdAt        DateTime  @default(now())
+  sentAt           DateTime?
+
+  @@unique([personKey, issueKey, releaseVersion])
+  @@index([caseId])
+  @@map("feedback_loop_notices")
+}
+
+model FeedbackLoopReply {
+  id             String   @id @default(cuid())
+  caseId         String
+  threadId       String
+  messageId      String
+  fromEmail      String?
+  body           String   @db.Text
+  classification String   // still_broken | unrelated | uncertain | acknowledged
+  releaseVersion String?
+  createdAt      DateTime @default(now())
+
+  @@unique([caseId, messageId])
+  @@index([caseId])
+  @@map("feedback_loop_replies")
 }

@@ -39,5 +39,10 @@ export default {
         maxJobsPerSource: 40,
       });
     }
+
+    // Feedback loop background check every 10 minutes (feedback-guess + feedback-recheck).
+    if (event.cron === "*/10 * * * *") {
+      runCronPost("/api/feedback-loop/cron", "Feedback loop");
+    }
   },
 };

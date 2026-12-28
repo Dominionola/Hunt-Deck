@@ -6,6 +6,7 @@ import {
   addApplicationNote,
   deleteApplication,
 } from "@/services/db/applicationService";
+import { recordServerFeedbackEvent } from "@/services/feedbackLoop/service";
 import { z } from "zod";
 
 const patchApplicationSchema = z.object({
@@ -44,6 +45,16 @@ export async function PATCH(
     let updated;
     if (parsed.data.stage) {
       updated = await updatePipelineStage(user.id, id, parsed.data.stage, parsed.data.note);
+      if (parsed.data.stage === "applied") {
+        await recordServerFeedbackEvent(user, {
+          step: "apply_job",
+          attemptId: `application:${id}`,
+          kind: "FINISH",
+          success: true,
+          subjectId: id,
+          metadata: { entry: "applications_api" },
+        });
+      }
     } else if (parsed.data.note) {
       updated = await addApplicationNote(user.id, id, parsed.data.note);
     } else {

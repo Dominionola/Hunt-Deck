@@ -5,6 +5,7 @@ import {
   getUserPipelineApplications,
   createOrUpsertPipelineOpportunity,
 } from "@/services/db/applicationService";
+import { recordServerFeedbackEvent } from "@/services/feedbackLoop/service";
 import { z } from "zod";
 
 const createOpportunitySchema = z.object({
@@ -88,6 +89,25 @@ export async function POST(request: Request) {
     }
 
     const application = await createOrUpsertPipelineOpportunity(user.id, parsed.data);
+
+    // Feedback loop: saving a job starts the save -> tailor -> apply attempt.
+    await recordServerFeedbackEvent(user, {
+      step: "apply_job",
+      attemptId: `application:${application.id}`,
+      kind: "START",
+      subjectId: application.id,
+      metadata: { entry: "applications_api" },
+    });
+    if (parsed.data.stage === "applied") {
+      await recordServerFeedbackEvent(user, {
+        step: "apply_job",
+        attemptId: `application:${application.id}`,
+        kind: "FINISH",
+        success: true,
+        subjectId: application.id,
+        metadata: { entry: "applications_api" },
+      });
+    }
 
     return NextResponse.json(
       {

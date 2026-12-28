@@ -4,7 +4,7 @@ import type { QuotaBreachAlert } from "./usageQuotas";
 const opsAlertPayloadSchema = z.object({
   service: z.literal("huntdeck"),
   severity: z.enum(["warning", "critical"]),
-  category: z.enum(["quota_breach", "queue_health", "dead_letter"]),
+  category: z.enum(["quota_breach", "queue_health", "dead_letter", "feedback_loop"]),
   summary: z.string().min(1).max(200),
   counts: z.record(z.string(), z.number().int().min(0)).optional(),
   timestamp: z.string().datetime(),
