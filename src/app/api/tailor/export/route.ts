@@ -5,6 +5,7 @@ import {
   generateResumeDocxBuffer,
   generateResumePdfBytes,
 } from "@/services/tailor/resumeExporter";
+import { buildResumeDownloadBase } from "@/lib/resumeFilename";
 import { z } from "zod";
 
 function escapeHtml(raw: string): string {
@@ -24,6 +25,7 @@ const exportSchema = z.object({
   linkedinUrl: z.string().optional(),
   summary: z.string().optional(),
   targetRoleTitle: z.string().optional(),
+  company: z.string().optional(),
   skills: z.array(z.string()).optional(),
   projects: z
     .array(
@@ -95,6 +97,7 @@ export async function POST(request: Request) {
       linkedinUrl,
       summary,
       targetRoleTitle,
+      company,
       skills = [],
       projects = [],
       education = [],
@@ -108,7 +111,12 @@ export async function POST(request: Request) {
       bullets: role.bullets.map((b) => (typeof b === "string" ? b : b.rewrittenBullet)),
     }));
 
-    const sanitizedBaseName = fullName.toLowerCase().replace(/[^a-z0-9]/g, "-");
+    const downloadBaseName = buildResumeDownloadBase({
+      fullName,
+      company,
+      roleTitle: targetRoleTitle,
+      suffix: "ats-resume",
+    });
 
     if (format === "pdf") {
       const pdfBytes = await generateResumePdfBytes({
@@ -127,7 +135,7 @@ export async function POST(request: Request) {
       return new NextResponse(Buffer.from(pdfBytes), {
         headers: {
           "Content-Type": "application/pdf",
-          "Content-Disposition": `attachment; filename="${sanitizedBaseName}-ats-resume.pdf"`,
+          "Content-Disposition": `attachment; filename="${downloadBaseName}.pdf"`,
           "Cache-Control": "no-store",
           "X-Content-Type-Options": "nosniff",
         },
@@ -152,7 +160,7 @@ export async function POST(request: Request) {
         headers: {
           "Content-Type":
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-          "Content-Disposition": `attachment; filename="${sanitizedBaseName}-ats-resume.docx"`,
+          "Content-Disposition": `attachment; filename="${downloadBaseName}.docx"`,
           "Cache-Control": "no-store",
           "X-Content-Type-Options": "nosniff",
         },
@@ -195,7 +203,7 @@ export async function POST(request: Request) {
       return new NextResponse(textBody, {
         headers: {
           "Content-Type": "text/plain; charset=utf-8",
-          "Content-Disposition": `attachment; filename="${sanitizedBaseName}-ats-resume.txt"`,
+          "Content-Disposition": `attachment; filename="${downloadBaseName}.txt"`,
         },
       });
     }
@@ -233,7 +241,7 @@ export async function POST(request: Request) {
       return new NextResponse(mdBody, {
         headers: {
           "Content-Type": "text/markdown; charset=utf-8",
-          "Content-Disposition": `attachment; filename="${sanitizedBaseName}-ats-resume.md"`,
+          "Content-Disposition": `attachment; filename="${downloadBaseName}.md"`,
         },
       });
     }
@@ -363,7 +371,7 @@ export async function POST(request: Request) {
     return new NextResponse(htmlBody, {
       headers: {
         "Content-Type": "text/html; charset=utf-8",
-        "Content-Disposition": `attachment; filename="${sanitizedBaseName}-ats-resume.html"`,
+        "Content-Disposition": `attachment; filename="${downloadBaseName}.html"`,
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
       },

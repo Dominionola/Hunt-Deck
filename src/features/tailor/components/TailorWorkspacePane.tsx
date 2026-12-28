@@ -24,6 +24,7 @@ import { Tab, TabList, TabPanel, Tabs } from "@/components/base/tabs/tabs";
 import { toast } from "@/components/base/toast/toast";
 import type { TailorSessionState } from "../types";
 import type { CoverLetterTone } from "@/services/ai/coverLetterGenerator";
+import { buildResumeDownloadBase, buildResumeDownloadName } from "@/lib/resumeFilename";
 import { AtsPrintResume } from "./AtsPrintResume";
 
 interface TailorWorkspacePaneProps {
@@ -66,6 +67,25 @@ export function TailorWorkspacePane({
     setTimeout(() => setCopiedLetter(false), 2500);
   };
 
+  const printWithRoleFilename = () => {
+    const profile = session.candidateProfile || session.masterProfile;
+    const targetJob = session.targetJob || session.job;
+    const previousTitle = document.title;
+    // Browsers use document.title as the default "Save as PDF" filename.
+    document.title = buildResumeDownloadBase({
+      fullName: profile.fullName,
+      company: targetJob.company,
+      roleTitle: targetJob.title,
+      suffix: "ats-resume",
+    });
+    const restore = () => {
+      document.title = previousTitle;
+      window.removeEventListener("afterprint", restore);
+    };
+    window.addEventListener("afterprint", restore);
+    window.print();
+  };
+
   const handleDownloadAts = async (format: "pdf" | "docx" | "html" | "text" = "pdf") => {
     setIsExporting(true);
     try {
@@ -82,6 +102,7 @@ export function TailorWorkspacePane({
           linkedinUrl: profile.linkedinUrl,
           summary: profile.summary,
           targetRoleTitle: targetJob.title,
+          company: targetJob.company,
           skills: profile.skills,
           projects: (profile.projects ?? []).filter((p) => !p.hidden),
           education: profile.education ?? [],
@@ -96,7 +117,13 @@ export function TailorWorkspacePane({
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `${profile.fullName.toLowerCase().replace(/[^a-z0-9]/g, "-")}-ats-resume.${format}`;
+      a.download = buildResumeDownloadName({
+        fullName: profile.fullName,
+        company: targetJob.company,
+        roleTitle: targetJob.title,
+        suffix: "ats-resume",
+        extension: format,
+      });
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -110,7 +137,7 @@ export function TailorWorkspacePane({
       toast.error("Export Failed", {
         description: "Launching browser print layout instead.",
       });
-      window.print();
+      printWithRoleFilename();
     } finally {
       setIsExporting(false);
     }
@@ -120,7 +147,7 @@ export function TailorWorkspacePane({
     toast.info("Generating ATS PDF", {
       description: "Launching browser print preview in single-column ATS layout.",
     });
-    window.print();
+    printWithRoleFilename();
   };
 
   return (
