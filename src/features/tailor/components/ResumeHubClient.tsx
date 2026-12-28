@@ -18,6 +18,7 @@ import { AgentThinking } from "@/components/application/agent-thinking/agent-thi
 import { Chip } from "@/components/base/badges/chip";
 import { Button, ButtonLink } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
+import { Checkbox } from "@/components/base/checkbox/checkbox";
 import {
   Modal,
   ModalBody,
@@ -39,6 +40,7 @@ import {
 } from "@/services/parsing/hireabilityScorer";
 import type { PipelineApplication } from "@/features/applications/types";
 import { findDuplicateExperience, findDuplicateProject } from "@/lib/resumeEntries";
+import type { EducationItem, ExperienceItem, ProjectItem } from "@/lib/validations/resume";
 
 interface ResumeHubClientProps {
   initialMasterResume: MasterResumeHealthSummary | null;
@@ -47,6 +49,15 @@ interface ResumeHubClientProps {
 }
 
 const panel = "rounded-3xl border border-border-button-default bg-background-primary-default p-5 sm:p-6";
+
+const cloneExperience = (rows: ExperienceItem[] | undefined): ExperienceItem[] =>
+  (rows ?? []).map((exp) => ({ ...exp, bullets: [...(exp.bullets ?? [])] }));
+
+const cloneProjects = (rows: ProjectItem[] | undefined): ProjectItem[] =>
+  (rows ?? []).map((project) => ({ ...project, technologies: [...(project.technologies ?? [])] }));
+
+const cloneEducation = (rows: EducationItem[] | undefined): EducationItem[] =>
+  (rows ?? []).map((edu) => ({ ...edu }));
 
 export function ResumeHubClient({
   initialMasterResume,
@@ -68,6 +79,16 @@ export function ResumeHubClient({
   );
   const [locationDraft, setLocationDraft] = useState(
     initialMasterResume?.parsedData.location ?? ""
+  );
+  const [activeEditTab, setActiveEditTab] = useState<"basics" | "experience" | "projects" | "education">("basics");
+  const [experienceDraft, setExperienceDraft] = useState<ExperienceItem[]>(() =>
+    cloneExperience(initialMasterResume?.parsedData.experience)
+  );
+  const [projectsDraft, setProjectsDraft] = useState<ProjectItem[]>(() =>
+    cloneProjects(initialMasterResume?.parsedData.projects)
+  );
+  const [educationDraft, setEducationDraft] = useState<EducationItem[]>(() =>
+    cloneEducation(initialMasterResume?.parsedData.education)
   );
   const [savingMaster, setSavingMaster] = useState(false);
   // Synchronous in-flight guard: state updates are async, so two fast clicks
@@ -147,6 +168,10 @@ export function ResumeHubClient({
     setSummaryDraft(masterResume.parsedData.summary ?? "");
     setSkillsDraft((masterResume.parsedData.skills ?? []).join(", "));
     setLocationDraft(masterResume.parsedData.location ?? "");
+    setExperienceDraft(cloneExperience(masterResume.parsedData.experience));
+    setProjectsDraft(cloneProjects(masterResume.parsedData.projects));
+    setEducationDraft(cloneEducation(masterResume.parsedData.education));
+    setActiveEditTab("basics");
     setEditModalOpen(true);
   };
 
@@ -157,11 +182,45 @@ export function ResumeHubClient({
       .map((s) => s.trim())
       .filter(Boolean);
 
+    const nextExperience = experienceDraft
+      .map((exp) => ({
+        ...exp,
+        title: exp.title.trim(),
+        company: exp.company.trim(),
+        startDate: exp.startDate.trim(),
+        endDate: exp.isCurrent ? undefined : exp.endDate?.trim() || undefined,
+        bullets: exp.bullets.map((b) => b.trim()).filter(Boolean),
+      }))
+      .filter((exp) => exp.title.length > 0 && exp.company.length > 0);
+
+    const nextProjects = projectsDraft
+      .map((project) => ({
+        ...project,
+        name: project.name.trim(),
+        description: project.description.trim(),
+        url: project.url?.trim() ?? "",
+        technologies: project.technologies.map((t) => t.trim()).filter(Boolean),
+      }))
+      .filter((project) => project.name.length > 0);
+
+    const nextEducation = educationDraft
+      .map((edu) => ({
+        ...edu,
+        institution: edu.institution.trim(),
+        degree: edu.degree.trim(),
+        fieldOfStudy: edu.fieldOfStudy?.trim() || undefined,
+        graduationYear: edu.graduationYear?.trim() || undefined,
+      }))
+      .filter((edu) => edu.institution.length > 0);
+
     const updatedParsedData = {
       ...masterResume.parsedData,
       summary: summaryDraft.trim(),
       location: locationDraft.trim() || undefined,
       skills: nextSkills,
+      experience: nextExperience,
+      projects: nextProjects,
+      education: nextEducation,
     };
 
     setSavingMaster(true);
@@ -188,7 +247,7 @@ export function ResumeHubClient({
       });
       setEditModalOpen(false);
       toast.success("Master Resume Updated", {
-        description: "Future tailored resumes will inherit your updated summary and skills.",
+        description: "Future tailored resumes will inherit your updated baseline summary, skills, experience, projects, and education.",
       });
       router.refresh();
     } catch {
@@ -1143,65 +1202,430 @@ export function ResumeHubClient({
             <ModalHeader
               icon={RiEditLine}
               title="Quick edit Master Resume"
-              description="Fix your baseline summary, location, or skills here. For full experience bullet editing or PDF re-upload, open the full editor."
+              description="Edit your baseline summary, skills, experience, projects, and education here. For AI rewriting or PDF re-upload, open the full editor."
             />
             <ModalBody className="space-y-4">
-              <div>
-                <label
-                  htmlFor="master-location"
-                  className="mb-1.5 block text-caption-1-semibold text-text-secondary"
-                >
-                  Location
-                </label>
-                <Input
-                  id="master-location"
-                  placeholder="e.g. Lagos, Nigeria · Remote"
-                  value={locationDraft}
-                  onChange={setLocationDraft}
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="master-skills"
-                  className="mb-1.5 block text-caption-1-semibold text-text-secondary"
-                >
-                  Core skills (comma-separated)
-                </label>
-                <Input
-                  id="master-skills"
-                  placeholder="TypeScript, React, Next.js, PostgreSQL"
-                  value={skillsDraft}
-                  onChange={setSkillsDraft}
-                />
-              </div>
-              <div>
-                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                  <label
-                    htmlFor="master-summary"
-                    className="block text-caption-1-semibold text-text-secondary"
+              <div className="flex flex-wrap gap-2" role="tablist" aria-label="Resume sections">
+                {(
+                  [
+                    ["basics", "Summary & skills"],
+                    ["experience", `Experience (${experienceDraft.length})`],
+                    ["projects", `Projects (${projectsDraft.length})`],
+                    ["education", `Education (${educationDraft.length})`],
+                  ] as const
+                ).map(([tab, label]) => (
+                  <Button
+                    key={tab}
+                    type="button"
+                    size="small"
+                    role="tab"
+                    aria-selected={activeEditTab === tab}
+                    variant={activeEditTab === tab ? "primary" : "secondary"}
+                    className="min-h-11 sm:min-h-9"
+                    onClick={() => setActiveEditTab(tab)}
                   >
-                    Professional summary
-                  </label>
+                    {label}
+                  </Button>
+                ))}
+              </div>
+
+              {activeEditTab === "basics" && (
+                <>
+                  <div>
+                    <label
+                      htmlFor="master-location"
+                      className="mb-1.5 block text-caption-1-semibold text-text-secondary"
+                    >
+                      Location
+                    </label>
+                    <Input
+                      id="master-location"
+                      placeholder="e.g. Lagos, Nigeria · Remote"
+                      value={locationDraft}
+                      onChange={setLocationDraft}
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="master-skills"
+                      className="mb-1.5 block text-caption-1-semibold text-text-secondary"
+                    >
+                      Core skills (comma-separated)
+                    </label>
+                    <Input
+                      id="master-skills"
+                      placeholder="TypeScript, React, Next.js, PostgreSQL"
+                      value={skillsDraft}
+                      onChange={setSkillsDraft}
+                    />
+                  </div>
+                  <div>
+                    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                      <label
+                        htmlFor="master-summary"
+                        className="block text-caption-1-semibold text-text-secondary"
+                      >
+                        Professional summary
+                      </label>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="small"
+                        leadingIcon={RiSparklingLine}
+                        className="min-h-11 sm:min-h-9"
+                        disabled={summaryCoaching}
+                        onClick={() => void handleDraftSummaryWithCoach()}
+                      >
+                        {summaryCoaching ? "Drafting…" : "Draft metric-backed summary"}
+                      </Button>
+                    </div>
+                    <textarea
+                      id="master-summary"
+                      rows={5}
+                      value={summaryDraft}
+                      onChange={(e) => setSummaryDraft(e.target.value)}
+                      className="w-full rounded-xl border border-border-button-default bg-background-primary-default px-3.5 py-2.5 text-body-regular text-text-primary placeholder:text-text-placeholder focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                    />
+                  </div>
+                </>
+              )}
+
+              {activeEditTab === "experience" && (
+                <div className="space-y-3">
+                  {experienceDraft.length === 0 && (
+                    <p className="text-body-2-regular text-text-tertiary">
+                      No work roles found. Use “Add Role / Project” on the hub to add one, or add a blank role below.
+                    </p>
+                  )}
+                  {experienceDraft.map((exp, idx) => (
+                    <div
+                      key={`quick-exp-${idx}`}
+                      className="space-y-3 rounded-2xl border border-border-button-default bg-background-secondary-default p-4"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-caption-1-semibold text-text-secondary">
+                          Role {idx + 1}
+                        </p>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="small"
+                          className="min-h-11 sm:min-h-9"
+                          onClick={() =>
+                            setExperienceDraft((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                        >
+                          Remove
+                        </Button>
+                      </div>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <Input
+                          id={`quick-exp-title-${idx}`}
+                          label="Title"
+                          value={exp.title}
+                          onChange={(value) =>
+                            setExperienceDraft((prev) =>
+                              prev.map((row, i) => (i === idx ? { ...row, title: value } : row))
+                            )
+                          }
+                        />
+                        <Input
+                          id={`quick-exp-company-${idx}`}
+                          label="Company"
+                          value={exp.company}
+                          onChange={(value) =>
+                            setExperienceDraft((prev) =>
+                              prev.map((row, i) => (i === idx ? { ...row, company: value } : row))
+                            )
+                          }
+                        />
+                        <Input
+                          id={`quick-exp-location-${idx}`}
+                          label="Location"
+                          value={exp.location ?? ""}
+                          onChange={(value) =>
+                            setExperienceDraft((prev) =>
+                              prev.map((row, i) =>
+                                i === idx ? { ...row, location: value || undefined } : row
+                              )
+                            )
+                          }
+                        />
+                        <div className="grid grid-cols-2 gap-3">
+                          <Input
+                            id={`quick-exp-start-${idx}`}
+                            label="Start"
+                            value={exp.startDate}
+                            onChange={(value) =>
+                              setExperienceDraft((prev) =>
+                                prev.map((row, i) =>
+                                  i === idx ? { ...row, startDate: value } : row
+                                )
+                              )
+                            }
+                          />
+                          <Input
+                            id={`quick-exp-end-${idx}`}
+                            label="End"
+                            placeholder="Present"
+                            isDisabled={exp.isCurrent}
+                            value={exp.isCurrent ? "Present" : exp.endDate ?? ""}
+                            onChange={(value) =>
+                              setExperienceDraft((prev) =>
+                                prev.map((row, i) => (i === idx ? { ...row, endDate: value } : row))
+                              )
+                            }
+                          />
+                        </div>
+                      </div>
+                      <Checkbox
+                        id={`quick-exp-current-${idx}`}
+                        checked={exp.isCurrent}
+                        label="Current role"
+                        onCheckedChange={(checked) =>
+                          setExperienceDraft((prev) =>
+                            prev.map((row, i) =>
+                              i === idx ? { ...row, isCurrent: checked } : row
+                            )
+                          )
+                        }
+                      />
+                      <div>
+                        <label
+                          htmlFor={`quick-exp-bullets-${idx}`}
+                          className="mb-1.5 block text-caption-1-semibold text-text-secondary"
+                        >
+                          Bullets (one per line)
+                        </label>
+                        <textarea
+                          id={`quick-exp-bullets-${idx}`}
+                          rows={4}
+                          value={exp.bullets.join("\n")}
+                          onChange={(e) =>
+                            setExperienceDraft((prev) =>
+                              prev.map((row, i) =>
+                                i === idx ? { ...row, bullets: e.target.value.split("\n") } : row
+                              )
+                            )
+                          }
+                          className="w-full rounded-xl border border-border-button-default bg-background-primary-default px-3.5 py-2.5 text-body-regular text-text-primary placeholder:text-text-placeholder focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                        />
+                      </div>
+                    </div>
+                  ))}
                   <Button
                     type="button"
                     variant="secondary"
-                    size="small"
-                    leadingIcon={RiSparklingLine}
-                    className="min-h-11 sm:min-h-9"
-                    disabled={summaryCoaching}
-                    onClick={() => void handleDraftSummaryWithCoach()}
+                    leadingIcon={RiAddLine}
+                    className="min-h-11"
+                    onClick={() =>
+                      setExperienceDraft((prev) => [
+                        ...prev,
+                        { title: "", company: "", startDate: "", isCurrent: false, bullets: [""] },
+                      ])
+                    }
                   >
-                    {summaryCoaching ? "Drafting…" : "Draft metric-backed summary"}
+                    Add role
                   </Button>
                 </div>
-                <textarea
-                  id="master-summary"
-                  rows={5}
-                  value={summaryDraft}
-                  onChange={(e) => setSummaryDraft(e.target.value)}
-                  className="w-full rounded-xl border border-border-button-default bg-background-primary-default px-3.5 py-2.5 text-body-regular text-text-primary placeholder:text-text-placeholder focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
-                />
-              </div>
+              )}
+
+              {activeEditTab === "projects" && (
+                <div className="space-y-3">
+                  {projectsDraft.length === 0 && (
+                    <p className="text-body-2-regular text-text-tertiary">
+                      No projects found. Use “Add Role / Project” on the hub to add one, or add a blank project below.
+                    </p>
+                  )}
+                  {projectsDraft.map((project, idx) => (
+                    <div
+                      key={`quick-project-${idx}`}
+                      className="space-y-3 rounded-2xl border border-border-button-default bg-background-secondary-default p-4"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-caption-1-semibold text-text-secondary">
+                          Project {idx + 1}
+                        </p>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="small"
+                          className="min-h-11 sm:min-h-9"
+                          onClick={() =>
+                            setProjectsDraft((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                        >
+                          Remove
+                        </Button>
+                      </div>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <Input
+                          id={`quick-project-name-${idx}`}
+                          label="Project name"
+                          value={project.name}
+                          onChange={(value) =>
+                            setProjectsDraft((prev) =>
+                              prev.map((row, i) => (i === idx ? { ...row, name: value } : row))
+                            )
+                          }
+                        />
+                        <Input
+                          id={`quick-project-url-${idx}`}
+                          label="URL"
+                          placeholder="https://example.com"
+                          value={project.url ?? ""}
+                          onChange={(value) =>
+                            setProjectsDraft((prev) =>
+                              prev.map((row, i) => (i === idx ? { ...row, url: value } : row))
+                            )
+                          }
+                        />
+                      </div>
+                      <Input
+                        id={`quick-project-tech-${idx}`}
+                        label="Technologies (comma-separated)"
+                        value={project.technologies.join(", ")}
+                        onChange={(value) =>
+                          setProjectsDraft((prev) =>
+                            prev.map((row, i) =>
+                              i === idx
+                                ? { ...row, technologies: value.split(",").map((t) => t.trim()) }
+                                : row
+                            )
+                          )
+                        }
+                      />
+                      <div>
+                        <label
+                          htmlFor={`quick-project-desc-${idx}`}
+                          className="mb-1.5 block text-caption-1-semibold text-text-secondary"
+                        >
+                          Description
+                        </label>
+                        <textarea
+                          id={`quick-project-desc-${idx}`}
+                          rows={3}
+                          value={project.description}
+                          onChange={(e) =>
+                            setProjectsDraft((prev) =>
+                              prev.map((row, i) =>
+                                i === idx ? { ...row, description: e.target.value } : row
+                              )
+                            )
+                          }
+                          className="w-full rounded-xl border border-border-button-default bg-background-primary-default px-3.5 py-2.5 text-body-regular text-text-primary placeholder:text-text-placeholder focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    leadingIcon={RiAddLine}
+                    className="min-h-11"
+                    onClick={() =>
+                      setProjectsDraft((prev) => [
+                        ...prev,
+                        { name: "", description: "", technologies: [], url: "" },
+                      ])
+                    }
+                  >
+                    Add project
+                  </Button>
+                </div>
+              )}
+
+              {activeEditTab === "education" && (
+                <div className="space-y-3">
+                  {educationDraft.length === 0 && (
+                    <p className="text-body-2-regular text-text-tertiary">
+                      No education entries found. Add one below.
+                    </p>
+                  )}
+                  {educationDraft.map((edu, idx) => (
+                    <div
+                      key={`quick-edu-${idx}`}
+                      className="space-y-3 rounded-2xl border border-border-button-default bg-background-secondary-default p-4"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-caption-1-semibold text-text-secondary">
+                          Education {idx + 1}
+                        </p>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="small"
+                          className="min-h-11 sm:min-h-9"
+                          onClick={() =>
+                            setEducationDraft((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                        >
+                          Remove
+                        </Button>
+                      </div>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <Input
+                          id={`quick-edu-institution-${idx}`}
+                          label="Institution"
+                          value={edu.institution}
+                          onChange={(value) =>
+                            setEducationDraft((prev) =>
+                              prev.map((row, i) =>
+                                i === idx ? { ...row, institution: value } : row
+                              )
+                            )
+                          }
+                        />
+                        <Input
+                          id={`quick-edu-degree-${idx}`}
+                          label="Degree"
+                          value={edu.degree}
+                          onChange={(value) =>
+                            setEducationDraft((prev) =>
+                              prev.map((row, i) => (i === idx ? { ...row, degree: value } : row))
+                            )
+                          }
+                        />
+                        <Input
+                          id={`quick-edu-field-${idx}`}
+                          label="Field of study"
+                          value={edu.fieldOfStudy ?? ""}
+                          onChange={(value) =>
+                            setEducationDraft((prev) =>
+                              prev.map((row, i) =>
+                                i === idx ? { ...row, fieldOfStudy: value || undefined } : row
+                              )
+                            )
+                          }
+                        />
+                        <Input
+                          id={`quick-edu-year-${idx}`}
+                          label="Graduation year"
+                          value={edu.graduationYear ?? ""}
+                          onChange={(value) =>
+                            setEducationDraft((prev) =>
+                              prev.map((row, i) =>
+                                i === idx ? { ...row, graduationYear: value || undefined } : row
+                              )
+                            )
+                          }
+                        />
+                      </div>
+                    </div>
+                  ))}
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    leadingIcon={RiAddLine}
+                    className="min-h-11"
+                    onClick={() =>
+                      setEducationDraft((prev) => [{ institution: "", degree: "" }, ...prev])
+                    }
+                  >
+                    Add education
+                  </Button>
+                </div>
+              )}
             </ModalBody>
             <ModalFooter className="flex flex-wrap items-center justify-end gap-2">
               <Button variant="secondary" className="min-h-11" onClick={() => close()}>

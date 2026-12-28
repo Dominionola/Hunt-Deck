@@ -11,6 +11,7 @@ import { resumeParsedDataSchema, type ResumeParsedData } from "@/lib/validations
 import { pollResumeJob } from "../pollResumeJob";
 import {
   Briefcase,
+  Folders,
   GraduationCap,
   Sparkle,
   Check,
@@ -390,6 +391,55 @@ export function ResumeReviewDashboard({
                     </div>
                     {edu.graduationYear && (
                       <span className="text-[#5B6478]">{edu.graduationYear}</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Projects */}
+          {resumeData.projects && resumeData.projects.length > 0 && (
+            <div className="p-6 bg-white border border-[#E5E1D8] rounded-2xl shadow-xs space-y-4">
+              <div className="flex items-center space-x-2 border-b border-[#E5E1D8] pb-3">
+                <Folders size={18} className="text-[#2D5F8A]" />
+                <h3 className="text-sm font-semibold text-[#16213A] uppercase tracking-wider">
+                  Projects ({resumeData.projects.length})
+                </h3>
+              </div>
+              <div className="space-y-3">
+                {resumeData.projects.map((project, idx) => (
+                  <div
+                    key={`${project.name}-${idx}`}
+                    className="p-4 bg-[#FAF7F0]/20 border border-[#E5E1D8] rounded-xl space-y-2"
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                      <h4 className="text-sm font-bold text-[#16213A]">{project.name}</h4>
+                      {project.url ? (
+                        <a
+                          href={project.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-xs font-medium text-[#2D5F8A] hover:underline"
+                        >
+                          View project
+                        </a>
+                      ) : null}
+                    </div>
+                    {project.description && (
+                      <p className="text-xs leading-relaxed text-[#5B6478]">{project.description}</p>
+                    )}
+                    {project.technologies.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {project.technologies.map((tech, tIdx) => (
+                          <span
+                            key={tIdx}
+                            className="rounded-full bg-[#2D5F8A]/10 px-2 py-0.5 text-[11px] font-medium text-[#2D5F8A]"
+                          >
+                            {tech}
+                          </span>
+                        ))}
+                      </div>
                     )}
                   </div>
                 ))}
