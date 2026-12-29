@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  buildDigestOwnerId,
   escapeHtml,
   generateWeeklyDigestHtml,
   generateWeeklyDigestText,
@@ -8,6 +9,7 @@ import {
   safeApplicationUrl,
   type WeeklyDigestData,
 } from "../../src/services/email/weeklyDigest";
+import { sendTransactionalEmailSchema } from "../../src/services/email/resendAdapter";
 
 function makeDigest(overrides: Partial<WeeklyDigestData> = {}): WeeklyDigestData {
   const weekStart = new Date("2026-12-13T00:00:00.000Z");
@@ -114,10 +116,10 @@ test("getAppBaseUrl rejects unsafe or malformed configured origins", () => {
   const previous = process.env.NEXT_PUBLIC_APP_URL;
   try {
     process.env.NEXT_PUBLIC_APP_URL = "javascript:alert(1)";
-    assert.equal(getAppBaseUrl(), "https://huntdeck.com");
+    assert.equal(getAppBaseUrl(), "https://huntdeck.app");
 
     process.env.NEXT_PUBLIC_APP_URL = "https://user:pass@app.example.com";
-    assert.equal(getAppBaseUrl(), "https://huntdeck.com");
+    assert.equal(getAppBaseUrl(), "https://huntdeck.app");
 
     process.env.NEXT_PUBLIC_APP_URL = "https://app.example.com/base/?next=evil#fragment";
     assert.equal(getAppBaseUrl(), "https://app.example.com/base");
@@ -132,4 +134,19 @@ test("getAppBaseUrl rejects unsafe or malformed configured origins", () => {
 
 test("escapeHtml encodes all HTML-sensitive characters", () => {
   assert.equal(escapeHtml(`<&>"'`), "&lt;&amp;&gt;&quot;&#39;");
+});
+
+test("buildDigestOwnerId produces an adapter-valid ownerId without colons", () => {
+  const ownerId = buildDigestOwnerId("cmy8el2rz:0000/test");
+  assert.equal(ownerId, "digest_cmy8el2rz_0000_test");
+  const parsed = sendTransactionalEmailSchema.safeParse({
+    ownerId,
+    to: "candidate@example.com",
+    subject: "Weekly Opportunities",
+    html: "<p>Roles</p>",
+    text: "Roles",
+    idempotencyKey: "weekly_digest:user_1:2026-12-28",
+    headers: { "List-Unsubscribe": "<https://huntdeck.app/dashboard/jobs>" },
+  });
+  assert.equal(parsed.success, true);
 });

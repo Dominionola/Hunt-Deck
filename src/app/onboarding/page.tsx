@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, Suspense } from "react";
+import React, { useEffect, useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ShieldCheck } from "@phosphor-icons/react";
 import styles from "./onboarding.module.css";
@@ -14,6 +14,7 @@ import { Step3Targets } from "./components/Step3Targets";
 import { Step4Reveal } from "./components/Step4Reveal";
 import { DeckMascot } from "./components/DeckMascot";
 import { extractedSkills, saveOnboarding } from "@/features/onboarding/importResume";
+import { trackOnboardingEvent } from "@/features/onboarding/trackOnboarding";
 import type { ResumeParsedData } from "@/lib/validations/resume";
 import type {
   Step1ImportInput,
@@ -27,6 +28,26 @@ const GUIDE_MESSAGES: Record<OnboardingStep, string> = {
   targets: "What would you like your next role to look like?",
   reveal: "Here’s a preview of what your matches could look like.",
 };
+
+const DRAFT_STORAGE_KEY = "huntdeck:onboarding-draft:v1";
+
+interface OnboardingDraft {
+  maxReachedIndex: number;
+  importData?: Step1ImportInput;
+  skillsData?: Step2SkillsInput;
+  targetsData?: Step3TargetsInput;
+  parsedResume?: ResumeParsedData;
+}
+
+function readDraft(): OnboardingDraft | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(DRAFT_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as OnboardingDraft) : null;
+  } catch {
+    return null;
+  }
+}
 
 function OnboardingWizard() {
   const router = useRouter();
@@ -43,11 +64,43 @@ function OnboardingWizard() {
   const [maxReachedIndex, setMaxReachedIndex] = useState(0);
   const currentStep = stepOrder.indexOf(initialStep) <= maxReachedIndex ? initialStep : "import";
 
-  // Wizard state in memory
+  // Wizard state in memory (hydrated from sessionStorage so page refresh preserves progress)
   const [importData, setImportData] = useState<Step1ImportInput | undefined>();
   const [skillsData, setSkillsData] = useState<Step2SkillsInput | undefined>();
   const [targetsData, setTargetsData] = useState<Step3TargetsInput | undefined>();
   const [parsedResume, setParsedResume] = useState<ResumeParsedData | undefined>();
+  const [draftHydrated, setDraftHydrated] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      const draft = readDraft();
+      if (draft) {
+        if (typeof draft.maxReachedIndex === "number" && draft.maxReachedIndex > 0) {
+          setMaxReachedIndex(Math.min(draft.maxReachedIndex, 3));
+        }
+        if (draft.importData) setImportData(draft.importData);
+        if (draft.skillsData) setSkillsData(draft.skillsData);
+        if (draft.targetsData) setTargetsData(draft.targetsData);
+        if (draft.parsedResume) setParsedResume(draft.parsedResume);
+      }
+      setDraftHydrated(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!draftHydrated || typeof window === "undefined") return;
+    try {
+      const payload: OnboardingDraft = { maxReachedIndex, importData, skillsData, targetsData, parsedResume };
+      window.sessionStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage quota or private-mode errors
+    }
+  }, [draftHydrated, maxReachedIndex, importData, skillsData, targetsData, parsedResume]);
 
   const goToStep = (step: OnboardingStep) => {
     const idx = stepOrder.indexOf(step);
@@ -64,11 +117,13 @@ function OnboardingWizard() {
       setMaxReachedIndex(1);
     }
     setImportData(data);
+    trackOnboardingEvent({ step: "onboarding_skills", kind: "START" });
     goToStep("skills");
   };
 
   const handleStep2Complete = (data: Step2SkillsInput) => {
     setSkillsData(data);
+    trackOnboardingEvent({ step: "onboarding_targets", kind: "START" });
     goToStep("targets");
   };
 
@@ -89,6 +144,7 @@ function OnboardingWizard() {
       goToStep("reveal");
       return;
     }
+    trackOnboardingEvent({ step: "onboarding_targets", kind: "FINISH", success: true, expectedCount: 1, actualCount: 1 });
     setIsSubmitting(true);
     setSubmitError(null);
     try {
@@ -110,15 +166,18 @@ function OnboardingWizard() {
     const payload = { importData, skillsData, targetsData };
     const payloadKey = JSON.stringify(payload);
     if (savedPayloadKey === payloadKey) {
+      try { window.sessionStorage.removeItem(DRAFT_STORAGE_KEY); } catch { /* ignore */ }
       router.push("/dashboard");
       router.refresh();
       return;
     }
+    trackOnboardingEvent({ step: "onboarding_targets", kind: "FINISH", success: true, expectedCount: 1, actualCount: 1 });
     setIsSubmitting(true);
     setSubmitError(null);
     try {
       await saveOnboarding(payload);
       setSavedPayloadKey(payloadKey);
+      try { window.sessionStorage.removeItem(DRAFT_STORAGE_KEY); } catch { /* ignore */ }
       router.push("/dashboard");
       router.refresh();
     } catch (error) {

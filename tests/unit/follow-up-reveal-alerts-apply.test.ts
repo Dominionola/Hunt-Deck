@@ -141,6 +141,93 @@ describe("Onboarding Step 4 Live Reveal Loader", () => {
     assert.equal(formatJobCompensation(null, null), "Compensation unlisted");
   });
 
+  it("relaxes remoteType before dropping titles and never surfaces unrelated broad jobs", async () => {
+    const calls: string[] = [];
+    const fetcher = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.includes("remoteType=HYBRID")) {
+        return new Response(JSON.stringify({ success: true, personalization: "ready", items: [] }), { status: 200 });
+      }
+      if (url.startsWith("/api/jobs/matches?") && url.includes("titles=Graphic")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            personalization: "ready",
+            items: [
+              {
+                id: "job_gd_1",
+                title: "Graphic Designer",
+                company: "Cata-Kor",
+                location: "Anywhere in the World",
+                remoteType: "REMOTE_ONLY",
+                atsPlatform: "OTHER",
+                applicationUrl: "https://example.com/jobs/gd",
+                postedAt: new Date().toISOString(),
+                salaryMin: null,
+                salaryMax: null,
+                techStack: ["Figma", "Illustrator"],
+                semanticSimilarity: 78,
+                matchesTargetRole: true,
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ success: true, items: [] }), { status: 200 });
+    }) as typeof fetch;
+
+    const relaxed = await loadLiveRevealMatches({
+      candidateSkills: [{ name: "Figma", category: "Domains", isVerified: true }],
+      targetTitles: ["Graphic Designer"],
+      workArrangement: "HYBRID",
+      fetcher,
+    });
+    assert.equal(relaxed.source, "personalized");
+    assert.equal(relaxed.matches[0]?.roleTitle, "Graphic Designer");
+
+    const unrelatedFetcher = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/jobs?limit=6") {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            items: [
+              {
+                id: "job_food_1",
+                title: "Foods Philippines Channel Distributor Executive",
+                company: "Unilever",
+                location: "Taguig, Philippines",
+                remoteType: "REMOTE_ONLY",
+                atsPlatform: "OTHER",
+                applicationUrl: "https://example.com/jobs/food",
+                postedAt: new Date().toISOString(),
+                salaryMin: null,
+                salaryMax: null,
+                techStack: ["SAP", "Route Sales"],
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ success: true, personalization: "incompatible_resume", items: [] }), { status: 200 });
+    }) as typeof fetch;
+
+    const empty = await loadLiveRevealMatches({
+      candidateSkills: [
+        { name: "Figma", category: "Domains", isVerified: true },
+        { name: "Adobe Illustrator", category: "Domains", isVerified: true },
+      ],
+      targetTitles: ["Graphic Designer"],
+      workArrangement: "HYBRID",
+      fetcher: unrelatedFetcher,
+    });
+    assert.equal(empty.source, "empty");
+    assert.equal(empty.matches.length, 0);
+  });
+
   it("maps Step 3 REMOTE arrangement to remoteType=REMOTE_ONLY and falls back to broad catalog on filtered error", async () => {
     const calls: string[] = [];
     const fetcher = (async (input: RequestInfo | URL) => {
@@ -188,7 +275,8 @@ describe("Onboarding Step 4 Live Reveal Loader", () => {
     assert.ok(calls[0].includes("remoteType=REMOTE_ONLY"));
     assert.ok(!calls[0].includes("remoteType=REMOTE&"));
     assert.ok(calls[1].includes("remoteType=REMOTE_ONLY"));
-    assert.equal(calls[2], "/api/jobs?limit=6");
+    assert.equal(calls[2], "/api/jobs?limit=6&titles=Business+Process+Analyst");
+    assert.equal(calls[3], "/api/jobs?limit=6");
     assert.equal(result.source, "broad_catalog");
     assert.equal(result.matches.length, 1);
     assert.equal(result.matches[0].roleTitle, "Business Process Analyst");

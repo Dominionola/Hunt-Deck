@@ -82,7 +82,11 @@ export async function POST(request: Request) {
     }
 
     return NextResponse.json(
-      { success: true, message: "Verification link sent. Please check your inbox and spam folder." },
+      {
+        success: true,
+        message:
+          "If this email is still unconfirmed, a fresh verification link has been sent. If you already clicked an earlier link, your email is confirmed — sign in with your password.",
+      },
       { headers }
     );
   } catch {

@@ -30,7 +30,29 @@ const TECH_STACK_RULES: readonly TechStackRule[] = [
   { tag: "Terraform", pattern: /\bterraform\b/i, searchTerm: "Terraform" },
   { tag: "AI / LLM", pattern: /\b(?:llm|llms|openai|anthropic|langchain|rag|generative ai)\b/i, searchTerm: "LLM" },
   { tag: "PyTorch", pattern: /\bpytorch\b/i, searchTerm: "PyTorch" },
+  // Design & Creative
   { tag: "Figma", pattern: /\bfigma\b/i, searchTerm: "Figma" },
+  { tag: "Adobe Illustrator", pattern: /\b(?:adobe\s+)?illustrator\b/i, searchTerm: "Illustrator" },
+  { tag: "Adobe Photoshop", pattern: /\b(?:adobe\s+)?photoshop\b/i, searchTerm: "Photoshop" },
+  { tag: "Adobe InDesign", pattern: /\b(?:adobe\s+)?indesign\b/i, searchTerm: "InDesign" },
+  { tag: "After Effects", pattern: /\bafter\s+effects\b/i, searchTerm: "After Effects" },
+  { tag: "Adobe Creative Suite", pattern: /\b(?:adobe\s+)?creative\s+(?:cloud|suite)\b/i, searchTerm: "Adobe Creative" },
+  { tag: "Design Systems", pattern: /\bdesign\s+systems?\b/i, searchTerm: "Design Systems" },
+  { tag: "Brand Identity", pattern: /\bbrand\s+(?:identity|guidelines|design)\b/i, searchTerm: "Brand Identity" },
+  { tag: "UI / UX", pattern: /\b(?:ui\/ux|ux\/ui|user\s+interface|user\s+experience|wirefram\w+|prototyp\w+)\b/i, searchTerm: "UI/UX" },
+  { tag: "Motion Design", pattern: /\bmotion\s+(?:design|graphics)\b/i, searchTerm: "Motion Design" },
+  { tag: "Webflow", pattern: /\bwebflow\b/i, searchTerm: "Webflow" },
+  { tag: "Canva", pattern: /\bcanva\b/i, searchTerm: "Canva" },
+  // Product, Marketing, Sales, Finance & Ops
+  { tag: "SQL", pattern: /\bsql\b/i, searchTerm: "SQL" },
+  { tag: "Excel", pattern: /\b(?:microsoft\s+)?excel\b/i, searchTerm: "Excel" },
+  { tag: "Tableau", pattern: /\btableau\b/i, searchTerm: "Tableau" },
+  { tag: "SEO", pattern: /\bseo\b|\bsearch\s+engine\s+optimization\b/i, searchTerm: "SEO" },
+  { tag: "HubSpot", pattern: /\bhubspot\b/i, searchTerm: "HubSpot" },
+  { tag: "Salesforce", pattern: /\bsalesforce\b/i, searchTerm: "Salesforce" },
+  { tag: "Google Analytics", pattern: /\bgoogle\s+analytics\b|\bga4\b/i, searchTerm: "Google Analytics" },
+  { tag: "Product Strategy", pattern: /\bproduct\s+(?:strategy|roadmap|management)\b/i, searchTerm: "Product Strategy" },
+  { tag: "Financial Modeling", pattern: /\bfinancial\s+modeling\b|\bfp&a\b/i, searchTerm: "Financial Modeling" },
 ];
 
 export const POPULAR_TECH_STACK_FILTERS = [

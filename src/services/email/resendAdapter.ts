@@ -9,6 +9,7 @@ export const sendTransactionalEmailSchema = z.object({
   html: z.string().min(1).max(100_000),
   text: z.string().min(1).max(50_000),
   idempotencyKey: z.string().min(8).max(128).regex(/^[a-zA-Z0-9:_-]+$/),
+  headers: z.record(z.string().min(1).max(64), z.string().min(1).max(512)).optional(),
 }).strict();
 
 export type SendTransactionalEmailInput = z.infer<typeof sendTransactionalEmailSchema>;
@@ -104,6 +105,7 @@ export async function sendTransactionalEmail(
           subject: input.subject,
           html: input.html,
           text: input.text,
+          ...(input.headers ? { headers: input.headers } : {}),
         }),
       });
 

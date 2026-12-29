@@ -206,8 +206,10 @@ export default function SignUpPage() {
         setErrorMessage(data.error || "Could not resend verification link.");
       } else {
         setResendCooldown(60);
-        toast.success("Verification Link Resent", {
-          description: `Sent a fresh confirmation email to ${email}.`,
+        toast.success("Verification Link Requested", {
+          description:
+            data.message ||
+            `If ${email} is still unconfirmed, a fresh link was sent. If you already clicked an earlier link, tap "I've verified my email" or sign in.`,
         });
       }
     } catch {
@@ -255,7 +257,7 @@ export default function SignUpPage() {
         <p className="mt-2 text-xs sm:text-sm text-[#5B6478] max-w-sm mx-auto leading-relaxed">
           {confirmationRequired
             ? "One quick click in your inbox activates your Hunt Deck workspace."
-            : "Join high-velocity engineers automating their application search pipeline."}
+            : "Join ambitious professionals automating their job search, tailored applications, and interview prep."}
         </p>
       </div>
 

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useState } from "react";
+import React, { Suspense, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -9,6 +9,7 @@ import {
   ArrowRight,
   SpinnerGap,
   WarningCircle,
+  CheckCircle,
   Eye,
   EyeSlash,
   ShieldCheck,
@@ -18,19 +19,29 @@ import { toast } from "@/components/base/toast/toast";
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const confirmationStatus = searchParams.get("confirmation");
+  const emailInputRef = useRef<HTMLInputElement>(null);
   const [email, setEmail] = useState(searchParams.get("email") ?? "");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [emailNotConfirmed, setEmailNotConfirmed] = useState(searchParams.get("confirmation") === "failed");
+  const [emailNotConfirmed, setEmailNotConfirmed] = useState(confirmationStatus === "failed");
   const [isResending, setIsResending] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(searchParams.get("confirmation") === "failed"
-    ? "This confirmation link could not sign you in automatically. If you already verified in another app or browser, enter your password below, or resend a fresh confirmation link."
-    : null);
+  const [infoMessage, setInfoMessage] = useState<string | null>(
+    confirmationStatus === "verified"
+      ? "Email verified! Because you opened the link in another app or browser, enter your email and password below to sign in."
+      : null
+  );
+  const [errorMessage, setErrorMessage] = useState<string | null>(
+    confirmationStatus === "failed"
+      ? "This confirmation link is invalid or has already been used. If you already verified your email, enter your email and password below to sign in — otherwise enter your email and resend a fresh link."
+      : null
+  );
 
   const handleResendConfirmation = async () => {
     if (!email.trim() || isResending) {
-      setErrorMessage("Enter your email address below first, then click Resend verification link.");
+      setErrorMessage("Enter your email address below first, then click Resend verification email.");
+      emailInputRef.current?.focus();
       return;
     }
     setIsResending(true);
@@ -40,12 +51,17 @@ function LoginForm() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: email.trim() }),
       });
-      const data = (await res.json()) as { error?: string };
+      const data = (await res.json()) as { error?: string; message?: string };
       if (!res.ok) {
         setErrorMessage(data.error || "Unable to resend confirmation email.");
       } else {
-        toast.success("Verification Link Sent", {
-          description: `Sent a new confirmation link to ${email.trim()}. Check your inbox and spam folder.`,
+        setErrorMessage(null);
+        setInfoMessage(
+          data.message ||
+            `If ${email.trim()} still needs verification, a fresh link has been sent. If you already clicked an earlier link, your email is confirmed — sign in with your password below.`
+        );
+        toast.success("Verification Check Sent", {
+          description: `If ${email.trim()} is still unconfirmed, check your inbox and spam folder. Otherwise, sign in below.`,
         });
       }
     } catch {
@@ -58,6 +74,7 @@ function LoginForm() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
+    setInfoMessage(null);
     setEmailNotConfirmed(false);
 
     if (!email || !password) {
@@ -136,6 +153,16 @@ function LoginForm() {
 
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md px-4 sm:px-0">
         <div className="bg-white/95 backdrop-blur-md border border-[#E5E1D8] py-8 px-6 sm:px-10 shadow-[0_4px_24px_-4px_rgba(22,33,58,0.06),0_1px_2px_rgba(22,33,58,0.04)] rounded-3xl">
+          {infoMessage && (
+            <div
+              role="status"
+              className="mb-6 p-4 rounded-xl bg-emerald-50/90 border border-emerald-200/80 text-emerald-950 text-xs flex items-start gap-2.5 animate-in fade-in duration-150"
+            >
+              <CheckCircle size={18} weight="fill" className="shrink-0 mt-0.5 text-emerald-600" />
+              <span className="leading-relaxed font-medium">{infoMessage}</span>
+            </div>
+          )}
+
           {errorMessage && (
             <div
               role="alert"
@@ -171,6 +198,7 @@ function LoginForm() {
                   <EnvelopeSimple size={18} />
                 </div>
                 <input
+                  ref={emailInputRef}
                   id="email"
                   name="email"
                   type="email"

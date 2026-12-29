@@ -33,7 +33,7 @@ const tiers: { id: SeniorityLevel; label: string }[] = [
   { id: "LEAD", label: "Lead / Staff" }, { id: "EXECUTIVE", label: "Executive" },
 ];
 const arrangements: { id: WorkArrangement; label: string }[] = [
-  { id: "REMOTE", label: "Remote" }, { id: "HYBRID", label: "Hybrid" }, { id: "ONSITE", label: "On-site" },
+  { id: "ANY", label: "Any / Flexible" }, { id: "REMOTE", label: "Remote" }, { id: "HYBRID", label: "Hybrid" }, { id: "ONSITE", label: "On-site" },
 ];
 const split = (value: string) => [...new Set(value.split(",").map((s) => s.trim()).filter(Boolean))];
 

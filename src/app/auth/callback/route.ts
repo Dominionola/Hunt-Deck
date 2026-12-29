@@ -16,11 +16,18 @@ export async function GET(request: Request) {
     try {
       const supabase = createClient(await cookies());
       let sessionUser: { id: string; email?: string; user_metadata?: Record<string, unknown> } | null = null;
+      let pkceVerifierMissing = false;
 
       if (parsed.data.code) {
         const { data, error } = await supabase.auth.exchangeCodeForSession(parsed.data.code);
         if (!error && data.session?.user) {
           sessionUser = data.session.user;
+        } else if (error) {
+          const errCode = "code" in error && typeof error.code === "string" ? error.code : "";
+          const errMsg = error.message || "";
+          if (errCode === "pkce_code_verifier_not_found" || /code verifier|pkce/i.test(errMsg)) {
+            pkceVerifierMissing = true;
+          }
         }
       } else if (parsed.data.token_hash && parsed.data.type) {
         const { data, error } = await supabase.auth.verifyOtp({
@@ -55,6 +62,12 @@ export async function GET(request: Request) {
         }
 
         return NextResponse.redirect(new URL(destination, url.origin), {
+          headers: { "Cache-Control": "no-store" },
+        });
+      }
+
+      if (pkceVerifierMissing) {
+        return NextResponse.redirect(new URL("/login?confirmation=verified", url.origin), {
           headers: { "Cache-Control": "no-store" },
         });
       }

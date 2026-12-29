@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { sendTransactionalEmail } from "@/services/email/resendAdapter";
+import { getPersonalizedJobs } from "@/services/jobs/personalizedJobs";
 import { ApplicationStatus } from "@prisma/client";
 
 export interface WeeklyDigestJob {
@@ -14,6 +15,7 @@ export interface WeeklyDigestJob {
   postedAt: Date;
   savedAt: Date;
   fitScore?: number | null;
+  source?: "matched" | "saved";
 }
 
 export interface WeeklyDigestData {
@@ -25,7 +27,12 @@ export interface WeeklyDigestData {
   weekEnd: Date;
 }
 
-const FALLBACK_APP_BASE_URL = "https://huntdeck.com";
+const FALLBACK_APP_BASE_URL = "https://huntdeck.app";
+
+export function buildDigestOwnerId(userId: string): string {
+  const safe = userId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 110) || "user";
+  return `digest_${safe}`;
+}
 
 /**
  * Escape untrusted job and profile values before putting them in email HTML.
@@ -152,7 +159,88 @@ export async function getSavedJobsForDigest(
       applicationUrl: app.job!.applicationUrl,
       postedAt: app.job!.postedAt,
       savedAt: app.createdAt,
-      fitScore: null, // Could be enhanced with JobFitScore lookup
+      fitScore: null,
+      source: "saved" as const,
+    }));
+}
+
+/**
+ * Get fresh matched opportunities in the user's field using personalized vector ranking,
+ * falling back to target-title keyword matches when no resume embedding is ready yet.
+ */
+export async function getMatchedJobsForDigest(
+  userId: string,
+  limit = 8
+): Promise<WeeklyDigestJob[]> {
+  const existingApps = await db.application.findMany({
+    where: { userId },
+    select: { jobId: true },
+  });
+  const seenJobIds = new Set(existingApps.map((a) => a.jobId));
+
+  try {
+    const personalized = await getPersonalizedJobs(userId, {
+      page: 1,
+      limit: limit + 6,
+      sort: "recommended",
+      minSimilarity: 45,
+      regionScope: "ANY",
+      visaOnly: false,
+    });
+    if (personalized.personalization === "ready" && personalized.items.length > 0) {
+      return personalized.items
+        .filter((item) => !seenJobIds.has(item.id))
+        .slice(0, limit)
+        .map((item) => ({
+          id: item.id,
+          company: item.company,
+          title: item.title,
+          location: item.location,
+          remoteType: item.remoteType,
+          salaryMin: item.salaryMin,
+          salaryMax: item.salaryMax,
+          applicationUrl: item.applicationUrl,
+          postedAt: new Date(item.postedAt),
+          savedAt: new Date(),
+          fitScore: Math.round(item.semanticSimilarity),
+          source: "matched" as const,
+        }));
+    }
+  } catch {
+    // Fall back to target-title search if vector search is momentarily unavailable
+  }
+
+  const profile = await db.profile.findUnique({
+    where: { userId },
+    select: { targetTitles: true },
+  });
+  const titles = (profile?.targetTitles ?? []).map((t) => t.trim()).filter(Boolean).slice(0, 6);
+  if (titles.length === 0) return [];
+
+  const titleMatches = await db.jobPosting.findMany({
+    where: {
+      OR: titles.map((title) => ({ title: { contains: title, mode: "insensitive" } })),
+    },
+    orderBy: { postedAt: "desc" },
+    take: limit + 6,
+  });
+
+  return titleMatches
+    .filter((job) => !seenJobIds.has(job.id))
+    .slice(0, limit)
+    .map((job) => ({
+      id: job.id,
+      company: job.company,
+      title: job.title,
+      location: job.location,
+      remoteType: job.remoteType,
+      salaryMin: job.salaryMin,
+      salaryMax: job.salaryMax,
+      applicationUrl: job.applicationUrl,
+      postedAt: job.postedAt,
+      savedAt: new Date(),
+      fitScore: null,
+      source: "matched" as const,
     }));
 }
 
@@ -277,8 +365,8 @@ export function generateWeeklyDigestHtml(data: WeeklyDigestData): string {
         Hi${safeUserName ? ` ${safeUserName}` : ""},
       </p>
       <p style="margin:0 0 24px 0;font-size:15px;line-height:1.6;color:#3B4A5C;">
-        You have <strong>${jobs.length} saved job${jobs.length !== 1 ? "s" : ""}</strong> waiting for your attention this week.
-        Here's your quick rundown — pick one and send that application.
+        We picked <strong>${jobs.length} opportunit${jobs.length !== 1 ? "ies" : "y"}</strong> matched to your profile and saved roles this week.
+        Here's your quick rundown — pick one and send a tailored application.
       </p>
 
       ${jobsHtml}
@@ -288,11 +376,11 @@ export function generateWeeklyDigestHtml(data: WeeklyDigestData): string {
       <!-- CTA Section -->
       <div style="margin-top:32px;padding:20px;background:#FAF7F0;border:1px solid #E5E1D8;border-radius:10px;text-align:center;">
         <p style="margin:0 0 12px 0;font-size:14px;color:#3B4A5C;">
-          Want to see all your saved jobs and track applications?
+          Explore more matched roles and tailor your resume in one click.
         </p>
-        <a href="${safeAppBaseUrl}/dashboard/applications"
+        <a href="${safeAppBaseUrl}/dashboard/jobs"
            style="display:inline-block;background:#16213A;color:#FFFFFF;text-decoration:none;font-weight:600;font-size:14px;padding:12px 28px;border-radius:8px;text-align:center;">
-          Open Application Pipeline →
+          Browse Matched Jobs →
         </a>
       </div>
 
@@ -315,9 +403,7 @@ export function generateWeeklyDigestHtml(data: WeeklyDigestData): string {
         You received this because you have <strong>Weekly Digest</strong> enabled in your Hunt Deck notification settings.
       </p>
       <p style="margin:0;">
-        <a href="${safeAppBaseUrl}/settings/notifications" style="color:#2D5F8A;text-decoration:underline;">Manage preferences</a>
-        &nbsp;·&nbsp;
-        <a href="${safeAppBaseUrl}/unsubscribe?type=weekly_digest" style="color:#5B6478;text-decoration:underline;">Unsubscribe</a>
+        <a href="${safeAppBaseUrl}/dashboard/jobs" style="color:#2D5F8A;text-decoration:underline;">Manage digest preferences</a>
       </p>
     </div>
   </div>
@@ -338,7 +424,7 @@ export function generateWeeklyDigestText(data: WeeklyDigestData): string {
 
   let text = `Hunt Deck — Weekly Digest (${weekStartStr} – ${weekEndStr})\n\n`;
   text += `Hi${userName ? ` ${userName}` : ""},\n\n`;
-  text += `You have ${jobs.length} saved job${jobs.length !== 1 ? "s" : ""} waiting for your attention this week:\n\n`;
+  text += `Here are ${jobs.length} opportunit${jobs.length !== 1 ? "ies" : "y"} matched to your profile and saved roles this week:\n\n`;
 
   jobs.slice(0, 10).forEach((job, i) => {
     const salary = formatSalary(job.salaryMin, job.salaryMax);
@@ -357,11 +443,10 @@ export function generateWeeklyDigestText(data: WeeklyDigestData): string {
     text += `And ${jobs.length - 10} more saved opportunities…\n\n`;
   }
 
-  text += `View all saved jobs: ${appBaseUrl}/dashboard/applications\n\n`;
+  text += `Browse all matched jobs: ${appBaseUrl}/dashboard/jobs\n\n`;
   text += `---\n`;
   text += `You received this because you have Weekly Digest enabled in your Hunt Deck notification settings.\n`;
-  text += `Manage preferences: ${appBaseUrl}/settings/notifications\n`;
-  text += `Unsubscribe: ${appBaseUrl}/unsubscribe?type=weekly_digest\n`;
+  text += `Manage digest preferences: ${appBaseUrl}/dashboard/jobs\n`;
 
   return text;
 }
@@ -384,10 +469,18 @@ export async function sendWeeklyDigestToUser(
   weekEnd.setUTCHours(23, 59, 59, 999);
 
   try {
-    const jobs = await getSavedJobsForDigest(userId, weekStart, weekEnd);
+    const [matchedJobs, savedJobs] = await Promise.all([
+      getMatchedJobsForDigest(userId, 8),
+      getSavedJobsForDigest(userId, weekStart, weekEnd),
+    ]);
+    const deduped = new Map<string, WeeklyDigestJob>();
+    for (const job of [...matchedJobs, ...savedJobs]) {
+      if (!deduped.has(job.id)) deduped.set(job.id, job);
+    }
+    const jobs = [...deduped.values()].slice(0, 10);
 
     if (jobs.length === 0) {
-      // No saved jobs - still update lastDigestSentAt to avoid retrying
+      // No matched or saved jobs - still update lastDigestSentAt to avoid retrying
       await db.profile.update({
         where: { id: profileId },
         data: { lastDigestSentAt: now },
@@ -409,15 +502,19 @@ export async function sendWeeklyDigestToUser(
 
     const weekStartStr = weekStart.toLocaleDateString("en-US", { month: "short", day: "numeric" });
     const weekEndStr = weekEnd.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-    const subject = `Your Hunt Deck Weekly Digest — ${jobs.length} saved job${jobs.length !== 1 ? "s" : ""} (${weekStartStr} – ${weekEndStr})`;
+    const subject = `Your Hunt Deck Weekly Opportunities — ${jobs.length} matched role${jobs.length !== 1 ? "s" : ""} (${weekStartStr} – ${weekEndStr})`;
+    const appBaseUrl = getAppBaseUrl();
 
     await sendTransactionalEmail({
-      ownerId: `digest:${userId}`,
+      ownerId: buildDigestOwnerId(userId),
       to: email,
       subject,
       html,
       text,
       idempotencyKey: `weekly_digest:${userId}:${weekStart.toISOString().split("T")[0]}`.replace(/[^a-zA-Z0-9:_-]/g, "_").slice(0, 128),
+      headers: {
+        "List-Unsubscribe": `<${appBaseUrl}/dashboard/jobs>`,
+      },
     });
 
     // Update last digest sent timestamp

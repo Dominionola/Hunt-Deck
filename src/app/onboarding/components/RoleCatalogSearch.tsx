@@ -28,7 +28,7 @@ export function RoleCatalogSearch({ selected, selectedIds = [], onAdd }: { selec
   const canAdd = term.length >= 2 && term.length <= 120 && !term.includes(";") && !keys.has(normalizeRoleTitle(term));
   const options: RoleSearchItem[] = canAdd ? [...items, { id: "custom-title", title: term, isco: "" }] : items;
   return <div className="space-y-2">
-    <ComboBox<RoleSearchItem> key={selectionRevision} autoFocus={selectionRevision > 0} label="Add a role" placeholder="Search titles or abbreviations, e.g. SWE" items={options} inputValue={query}
+    <ComboBox<RoleSearchItem> key={selectionRevision} autoFocus={selectionRevision > 0} label="Add a role" placeholder="Search roles or abbreviations, e.g. Graphic Designer, PM, SWE" items={options} inputValue={query}
       onInputChange={setQuery} value={null} onChange={(id) => { const item = options.find((row) => row.id === id); if (item) { onAdd(item.title); setQuery(""); setSelectionRevision((value) => value + 1); } }}
       allowsCustomValue disabledKeys={items.filter((row) => selectedIds.includes(row.id) || keys.has(normalizeRoleTitle(row.title))).map((row) => row.id)}
       className="[&_[role=group]]:min-h-11" popoverClassName="[&_[role=option]]:min-h-11"

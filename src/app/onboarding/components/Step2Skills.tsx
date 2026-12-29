@@ -24,12 +24,20 @@ interface Step2SkillsProps {
 }
 
 const CATEGORIES: SkillCategory[] = [
+  "Domains",
   "Languages",
   "Frameworks",
   "Cloud",
   "Methodologies",
-  "Domains",
 ];
+
+const CATEGORY_LABELS: Record<SkillCategory, string> = {
+  Domains: "Core Skills & Domains",
+  Languages: "Tools & Languages",
+  Frameworks: "Software & Frameworks",
+  Cloud: "Platforms & Cloud",
+  Methodologies: "Workflows & Methods",
+};
 
 export function Step2Skills({ initialData, parsedResume, onBack, onComplete }: Step2SkillsProps) {
   const [skills, setSkills] = useState<SkillItem[]>(
@@ -38,7 +46,7 @@ export function Step2Skills({ initialData, parsedResume, onBack, onComplete }: S
       : []
   );
   const [newSkillName, setNewSkillName] = useState("");
-  const [newSkillCategory, setNewSkillCategory] = useState<SkillCategory>("Languages");
+  const [newSkillCategory, setNewSkillCategory] = useState<SkillCategory>("Domains");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const verifiedSkillsCount = skills.filter((s) => s.isVerified).length;
@@ -135,19 +143,47 @@ export function Step2Skills({ initialData, parsedResume, onBack, onComplete }: S
         </div>
 
         {parsedResume && (
-          <div className="space-y-2 text-body-regular text-text-primary">
-            <h2 className="text-headline-medium">Imported information</h2>
-            {!!parsedResume.extractionWarnings?.length && <p role="status" className="text-body-regular text-text-secondary">Some contact details or links could not be validated. Check these against your original PDF before using your profile.</p>}
-            <p>{parsedResume.fullName || "Name not found"} · {parsedResume.email || "Email not found"}</p>
-            <p>{[parsedResume.phone, parsedResume.location].filter(Boolean).join(" · ")}</p>
-            <p>{parsedResume.summary}</p>
-            {parsedResume.experience.map((role, i) => <div key={i}>
-              <p>{role.title} · {role.company} · {role.startDate} – {role.isCurrent ? "Present" : role.endDate || "End date not found"}</p>
-              <ul className="list-disc ps-6">{role.bullets.map((bullet, j) => <li key={j}>{bullet}</li>)}</ul>
-            </div>)}
-            {parsedResume.education.map((item, i) => <p key={i}>{item.institution} · {item.degree} · {item.fieldOfStudy} · {item.graduationYear}</p>)}
-            {parsedResume.projects.map((project, i) => <p key={i}>{project.name} · {project.description} · {project.technologies.join(", ")}</p>)}
-          </div>
+          <details className="rounded-xl border border-[#E5E1D8] bg-[#FAF7F0]/60 p-4 text-body-regular text-text-primary">
+            <summary className="cursor-pointer list-none flex flex-wrap items-center justify-between gap-2 text-sm font-semibold text-[#16213A] select-none">
+              <span>
+                Imported resume preview
+                {parsedResume.fullName ? ` · ${parsedResume.fullName}` : ""}
+              </span>
+              <span className="text-xs font-medium text-[#2D5F8A]">
+                {parsedResume.experience.length} role{parsedResume.experience.length === 1 ? "" : "s"} · Show / Hide
+              </span>
+            </summary>
+            <div className="mt-3 space-y-2 border-t border-[#E5E1D8] pt-3 text-xs text-[#5B6478]">
+              {!!parsedResume.extractionWarnings?.length && (
+                <p role="status" className="text-amber-800">
+                  Some contact details or links could not be validated. Check these against your original PDF before using your profile.
+                </p>
+              )}
+              <p className="font-medium text-[#16213A]">
+                {parsedResume.fullName || "Name not found"} · {parsedResume.email || "Email not found"}
+              </p>
+              {[parsedResume.phone, parsedResume.location].filter(Boolean).length > 0 && (
+                <p>{[parsedResume.phone, parsedResume.location].filter(Boolean).join(" · ")}</p>
+              )}
+              {parsedResume.summary && <p>{parsedResume.summary}</p>}
+              {parsedResume.experience.map((role, i) => (
+                <div key={i} className="pt-1">
+                  <p className="font-semibold text-[#16213A]">
+                    {role.title} · {role.company} · {role.startDate} – {role.isCurrent ? "Present" : role.endDate || "End date not found"}
+                  </p>
+                  <ul className="mt-1 list-disc ps-5 space-y-0.5">
+                    {role.bullets.map((bullet, j) => <li key={j}>{bullet}</li>)}
+                  </ul>
+                </div>
+              ))}
+              {parsedResume.education.map((item, i) => (
+                <p key={i}>{item.institution} · {item.degree} · {item.fieldOfStudy} · {item.graduationYear}</p>
+              ))}
+              {parsedResume.projects.map((project, i) => (
+                <p key={i}>{project.name} · {project.description} · {project.technologies.join(", ")}</p>
+              ))}
+            </div>
+          </details>
         )}
         {skills.length === 0 && <p role="status" className="text-body-regular text-text-secondary">No skills found yet. Add at least three of your skills below.</p>}
 
@@ -161,7 +197,7 @@ export function Step2Skills({ initialData, parsedResume, onBack, onComplete }: S
               <div key={cat} className="space-y-2.5">
                 <div className="flex items-center justify-between">
                   <h3 className="text-xs font-semibold uppercase tracking-wider text-[#5B6478]">
-                    {cat}
+                    {CATEGORY_LABELS[cat]}
                   </h3>
                   <span className="text-[11px] text-[#5B6478]">
                     {catSkills.filter((s) => s.isVerified).length} active
@@ -210,7 +246,7 @@ export function Step2Skills({ initialData, parsedResume, onBack, onComplete }: S
               type="text"
               value={newSkillName}
               onChange={(e) => setNewSkillName(e.target.value)}
-              placeholder="Add another competency (e.g. GraphQL, Terraform)..."
+              placeholder="Add another competency (e.g. Figma, SQL, Product Strategy)..."
               className="flex-1 px-3.5 py-2 text-xs bg-[#FFFFFF] border border-[#E5E1D8] rounded-xl text-[#16213A] placeholder-[#5B6478]/50 focus:outline-none focus:ring-2 focus:ring-[#2D5F8A]/20 focus:border-[#2D5F8A]"
             />
             <select
@@ -220,7 +256,7 @@ export function Step2Skills({ initialData, parsedResume, onBack, onComplete }: S
             >
               {CATEGORIES.map((c) => (
                 <option key={c} value={c}>
-                  {c}
+                  {CATEGORY_LABELS[c]}
                 </option>
               ))}
             </select>

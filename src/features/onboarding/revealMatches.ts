@@ -195,35 +195,78 @@ export async function loadLiveRevealMatches(
 ): Promise<LoadRevealMatchesResult> {
   const fetcher = params.fetcher ?? fetch;
   const candidateProfile = buildCandidateProfileForFit(params.candidateSkills, params.parsedResume);
-  const qs = buildRevealQueryParams({
+  const fullQs = buildRevealQueryParams({
     targetTitles: params.targetTitles,
     preferredLocations: params.preferredLocations,
     minSalary: params.minSalary,
     workArrangement: params.workArrangement,
     limit: 6,
   });
+  const hasSecondaryFilters = Boolean(
+    (params.preferredLocations && params.preferredLocations.length > 0) ||
+    (params.workArrangement && params.workArrangement !== "ANY") ||
+    (typeof params.minSalary === "number" && params.minSalary > 0)
+  );
+  const titlesOnlyQs =
+    params.targetTitles && params.targetTitles.length > 0
+      ? buildRevealQueryParams({ targetTitles: params.targetTitles, limit: 6 })
+      : null;
 
   if (!params.isScratchMode) {
-    const matchRes = await fetcher(`/api/jobs/matches?${qs.toString()}`, { cache: "no-store" });
+    // 1. Strict personalized vector match with all preferences
+    const matchRes = await fetcher(`/api/jobs/matches?${fullQs.toString()}`, { cache: "no-store" });
+    let personalizationReady = false;
     if (matchRes.ok) {
       const matchJson = (await matchRes.json().catch(() => null)) as {
         personalization?: string;
         items?: LiveJobListingDto[];
       } | null;
-      if (
-        matchJson?.personalization === "ready" &&
-        Array.isArray(matchJson.items) &&
-        matchJson.items.length > 0
-      ) {
+      personalizationReady = matchJson?.personalization === "ready";
+      if (personalizationReady && Array.isArray(matchJson?.items) && matchJson.items.length > 0) {
         return {
           matches: mapLiveJobsToRevealCards(matchJson.items, candidateProfile),
           source: "personalized",
         };
       }
     }
+
+    // 2. Relax location/remote/salary filters while keeping title + vector ranking
+    if (personalizationReady && hasSecondaryFilters && titlesOnlyQs) {
+      const relaxedTitleRes = await fetcher(`/api/jobs/matches?${titlesOnlyQs.toString()}`, { cache: "no-store" });
+      if (relaxedTitleRes.ok) {
+        const relaxedJson = (await relaxedTitleRes.json().catch(() => null)) as {
+          personalization?: string;
+          items?: LiveJobListingDto[];
+        } | null;
+        if (relaxedJson?.personalization === "ready" && Array.isArray(relaxedJson.items) && relaxedJson.items.length > 0) {
+          return {
+            matches: mapLiveJobsToRevealCards(relaxedJson.items, candidateProfile),
+            source: "personalized",
+          };
+        }
+      }
+    }
+
+    // 3. Semantic-only vector fallback (keeps resume relevance, drops hard filters)
+    if (personalizationReady) {
+      const semanticOnlyRes = await fetcher("/api/jobs/matches?limit=6&minSimilarity=45", { cache: "no-store" });
+      if (semanticOnlyRes.ok) {
+        const semanticJson = (await semanticOnlyRes.json().catch(() => null)) as {
+          personalization?: string;
+          items?: LiveJobListingDto[];
+        } | null;
+        if (semanticJson?.personalization === "ready" && Array.isArray(semanticJson.items) && semanticJson.items.length > 0) {
+          return {
+            matches: mapLiveJobsToRevealCards(semanticJson.items, candidateProfile),
+            source: "personalized",
+          };
+        }
+      }
+    }
   }
 
-  const filteredRes = await fetcher(`/api/jobs?${qs.toString()}`, { cache: "no-store" });
+  // 4. Strict catalog query
+  const filteredRes = await fetcher(`/api/jobs?${fullQs.toString()}`, { cache: "no-store" });
   if (filteredRes.ok) {
     const filteredJson = (await filteredRes.json().catch(() => null)) as {
       items?: LiveJobListingDto[];
@@ -236,6 +279,23 @@ export async function loadLiveRevealMatches(
     }
   }
 
+  // 5. Titles-only catalog fallback (e.g. finds Remote Graphic Designer when Hybrid had 0)
+  if (hasSecondaryFilters && titlesOnlyQs) {
+    const titleCatalogRes = await fetcher(`/api/jobs?${titlesOnlyQs.toString()}`, { cache: "no-store" });
+    if (titleCatalogRes.ok) {
+      const titleCatalogJson = (await titleCatalogRes.json().catch(() => null)) as {
+        items?: LiveJobListingDto[];
+      } | null;
+      if (Array.isArray(titleCatalogJson?.items) && titleCatalogJson.items.length > 0) {
+        return {
+          matches: mapLiveJobsToRevealCards(titleCatalogJson.items, candidateProfile),
+          source: "catalog",
+        };
+      }
+    }
+  }
+
+  // 6. Broad catalog fallback — only keep genuinely relevant roles (never dump unrelated newest jobs)
   const broadRes = await fetcher("/api/jobs?limit=6", { cache: "no-store" });
   if (!broadRes.ok) {
     throw new Error("Unable to load live opportunities right now.");
@@ -244,10 +304,15 @@ export async function loadLiveRevealMatches(
     items?: LiveJobListingDto[];
   } | null;
   if (Array.isArray(broadJson?.items) && broadJson.items.length > 0) {
-    return {
-      matches: mapLiveJobsToRevealCards(broadJson.items, candidateProfile),
-      source: "broad_catalog",
-    };
+    const scored = mapLiveJobsToRevealCards(broadJson.items, candidateProfile).filter(
+      (card) => card.verifiedSkillsMetCount > 0 || card.fitScore >= 45
+    );
+    if (scored.length > 0) {
+      return {
+        matches: scored,
+        source: "broad_catalog",
+      };
+    }
   }
 
   return { matches: [], source: "empty" };

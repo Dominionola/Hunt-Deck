@@ -73,6 +73,14 @@ test("step3TargetsSchema validates career calibration inputs and salary floor", 
   assert.equal(valid.seniorityLevel, "LEAD");
   assert.equal(valid.minSalary, 185000);
 
+  const flexible = step3TargetsSchema.parse({
+    targetTitles: ["Graphic Designer"],
+    workArrangement: "ANY",
+    seniorityLevel: "MID",
+    minSalary: 0,
+  });
+  assert.equal(flexible.workArrangement, "ANY");
+
   const missingTitle = step3TargetsSchema.safeParse({
     targetTitles: [],
     workArrangement: "REMOTE",

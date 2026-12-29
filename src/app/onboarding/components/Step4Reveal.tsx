@@ -252,7 +252,7 @@ export function Step4Reveal({
                       <RiCheckboxCircleFill className="size-3.5 shrink-0 text-emerald-600" aria-hidden="true" />
                       <span>
                         {job.totalSkillsRequiredCount > 0
-                          ? `${job.verifiedSkillsMetCount} of ${job.totalSkillsRequiredCount} detected stack skills matched${
+                          ? `${job.verifiedSkillsMetCount} of ${job.totalSkillsRequiredCount} detected role skills matched${
                               job.matchedSkillsSample.length > 0
                                 ? ` (${job.matchedSkillsSample.join(", ")})`
                                 : ""

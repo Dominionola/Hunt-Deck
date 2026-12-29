@@ -50,7 +50,7 @@ export const step2SkillsSchema = z.object({
 
 export type Step2SkillsInput = z.infer<typeof step2SkillsSchema>;
 
-export const workArrangementSchema = z.enum(["REMOTE", "HYBRID", "ONSITE"]);
+export const workArrangementSchema = z.enum(["ANY", "REMOTE", "HYBRID", "ONSITE"]);
 export type WorkArrangement = z.infer<typeof workArrangementSchema>;
 
 export const seniorityLevelSchema = z.enum([
