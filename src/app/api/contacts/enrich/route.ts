@@ -41,7 +41,7 @@ export async function POST(request: Request) {
   try {
     const [{ data: bundle, cached }, primaryResume] = await Promise.all([
       getOrSetCached(
-        "contacts-enrich-v2",
+        "contacts-enrich-v3",
         {
           company: parsed.data.companyName.trim().toLowerCase(),
           role: parsed.data.roleTitle.trim().toLowerCase(),

@@ -38,6 +38,90 @@ export interface PeopleSearchShortcut {
 }
 
 /**
+ * Strips parenthetical tech stacks / vendor names (e.g. "(Postgres & Supabase)")
+ * and seniority prefixes so people-search queries never leak third-party company
+ * names like "Supabase" into a search for another employer.
+ */
+export function extractCleanRoleFocus(roleTitle: string): string {
+  const cleaned = roleTitle
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/\[[^\]]*\]/g, " ")
+    .replace(/\s[-–—|/]\s.*$/, " ")
+    .replace(/\b(senior|sr\.?|staff|principal|junior|jr\.?|mid(?:-level)?|lead|ii|iii|iv)\b/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cleaned || "Engineering";
+}
+
+function normalizeCompanyToken(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/\b(inc|incorporated|llc|ltd|limited|corp|corporation|co|company|technologies|technology|labs|hq)\b/g, " ")
+    .replace(/[^a-z0-9]/g, "")
+    .trim();
+}
+
+function normalizeDomainRoot(domain?: string): string {
+  if (!domain) return "";
+  const host = domain
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .replace(/^www\./, "")
+    .split("/")[0];
+  const root = host.split(".")[0] ?? "";
+  return root.replace(/[^a-z0-9]/g, "");
+}
+
+function textMatchesCompany(text: string, targetToken: string, domainRoot: string): boolean {
+  if (!text) return false;
+  const compact = text.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (targetToken.length >= 3 && compact.includes(targetToken)) return true;
+  if (domainRoot.length >= 3 && compact.includes(domainRoot)) return true;
+  return false;
+}
+
+/**
+ * Verifies that a Treg people-search result actually belongs to the target employer,
+ * preventing third-party vendor employees (e.g. Supabase staff for a "Postgres & Supabase" role)
+ * from being misattributed to the hiring company.
+ */
+export function tregPersonMatchesCompany(
+  item: TregPersonItem,
+  companyName: string,
+  companyDomain?: string
+): boolean {
+  const targetToken = normalizeCompanyToken(companyName);
+  const domainRoot = normalizeDomainRoot(companyDomain);
+  if (targetToken.length < 2 && domainRoot.length < 2) return false;
+
+  const explicitCompanyFields = [
+    item.company,
+    item.company_name,
+    item.current_company,
+    item.organization,
+    item.employer,
+    item.company_domain,
+    item.domain,
+  ]
+    .map((v) => (typeof v === "string" ? v.trim() : ""))
+    .filter(Boolean);
+
+  // If the provider gave an explicit employer/domain field, it MUST match the target company.
+  if (explicitCompanyFields.length > 0) {
+    return explicitCompanyFields.some((field) =>
+      textMatchesCompany(field, targetToken, domainRoot)
+    );
+  }
+
+  // Otherwise require the target company to appear in headline/title/summary/snippet.
+  const fallbackText = [item.headline, item.title, item.job_title, item.summary, item.snippet]
+    .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+    .join(" ");
+  return textMatchesCompany(fallbackText, targetToken, domainRoot);
+}
+
+/**
  * Generates direct 1-click LinkedIn People Search & Google X-Ray URLs
  * so users can always find real employees to message even without paid search keys.
  */
@@ -53,9 +137,7 @@ export function buildPeopleSearchShortcuts(
     cleanCompany.toLowerCase() === "confidential employer";
   if (isOpaque) return [];
 
-  const roleFocus = roleTitle
-    .replace(/\b(senior|staff|principal|junior|mid|lead|ii|iii)\b/gi, "")
-    .trim() || "Engineering";
+  const roleFocus = extractCleanRoleFocus(roleTitle);
 
   const makeShortcut = (
     id: string,
@@ -105,12 +187,19 @@ export function buildPeopleSearchShortcuts(
   ];
 }
 
-interface TregPersonItem {
+export interface TregPersonItem {
   full_name?: string;
   name?: string;
   title?: string;
   job_title?: string;
   headline?: string;
+  company?: string;
+  company_name?: string;
+  current_company?: string;
+  organization?: string;
+  employer?: string;
+  company_domain?: string;
+  domain?: string;
   linkedin_url?: string;
   linkedin?: string;
   url?: string;
@@ -137,14 +226,22 @@ async function discoverViaTreg(
   const endpointId = process.env.TREG_PEOPLE_SEARCH_TOOL?.trim();
   if (!endpointId || endpointId.startsWith("<")) return [];
 
+  const cleanCompany = companyName.trim();
+  const roleFocus = extractCleanRoleFocus(roleTitle);
+  const roleQuery = `"${cleanCompany}" (${roleFocus} OR "Engineering Manager" OR "Technical Recruiter" OR "Tech Lead")`;
+
   const payload = companyDomain
     ? {
+        company: cleanCompany,
+        company_name: cleanCompany,
         company_domain: companyDomain,
-        q: `${roleTitle} OR Engineering Manager OR Technical Recruiter OR Tech Lead`,
+        q: roleQuery,
         limit: 6,
       }
     : {
-        q: `${roleTitle} OR Engineering Manager OR Technical Recruiter at ${companyName}`,
+        company: cleanCompany,
+        company_name: cleanCompany,
+        q: roleQuery,
         limit: 6,
       };
 
@@ -177,7 +274,11 @@ async function discoverViaTreg(
       [];
 
     return items
-      .filter((item) => Boolean(item.full_name || item.name))
+      .filter(
+        (item) =>
+          Boolean(item.full_name || item.name) &&
+          tregPersonMatchesCompany(item, cleanCompany, companyDomain)
+      )
       .slice(0, 6)
       .map((item) => {
         const fullName = (item.full_name || item.name || "Hiring Lead").trim();
@@ -215,6 +316,15 @@ export function parseLinkedInSnippet(
   companyName: string
 ): DiscoveredContact | null {
   if (!item.isLinkedInProfile) return null;
+
+  // Verify the LinkedIn result actually mentions the target company to prevent cross-company leaks.
+  const targetToken = normalizeCompanyToken(companyName);
+  if (
+    targetToken.length >= 3 &&
+    !textMatchesCompany(`${item.title} ${item.snippet}`, targetToken, "")
+  ) {
+    return null;
+  }
 
   // Typical title: "David Singleton - Chief Technology Officer - Stripe | LinkedIn"
   const titleClean = item.title.replace(/\s*\|\s*LinkedIn$/i, "").trim();

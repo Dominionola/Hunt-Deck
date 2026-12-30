@@ -2,6 +2,12 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { directoryRowToEnriched, mergeContacts, toDirectoryRow } from "../../src/services/contacts/contactDirectoryService";
 import type { EnrichedContact } from "../../src/services/contacts/contactIntelligenceService";
+import {
+  buildPeopleSearchShortcuts,
+  extractCleanRoleFocus,
+  parseLinkedInSnippet,
+  tregPersonMatchesCompany,
+} from "../../src/services/contacts/linkedInDiscovery";
 import type { CompanyContact } from "@prisma/client";
 
 function contact(partial: Partial<EnrichedContact>): EnrichedContact {
@@ -77,5 +83,94 @@ describe("directoryRowToEnriched + mergeContacts", () => {
     assert.equal(merged[0]?.saved, true);
     assert.equal(merged[1]?.fullName, "John Smith");
     assert.equal(merged[1]?.saved, true);
+  });
+});
+
+describe("linkedInDiscovery company verification & query sanitization", () => {
+  it("strips parenthetical tech stacks and vendor names from role focus and LinkedIn shortcuts", () => {
+    assert.equal(extractCleanRoleFocus("Senior Backend Engineer (Postgres & Supabase)"), "Backend Engineer");
+    assert.equal(extractCleanRoleFocus("Staff Frontend Engineer - React / Next.js"), "Frontend Engineer");
+
+    const shortcuts = buildPeopleSearchShortcuts(
+      "InstaSupply",
+      "Senior Backend Engineer (Postgres & Supabase)"
+    );
+    assert.equal(shortcuts.length, 3);
+    for (const s of shortcuts) {
+      assert.ok(!decodeURIComponent(s.linkedInSearchUrl).includes("Supabase"));
+      assert.ok(!decodeURIComponent(s.linkedInSearchUrl).includes("Postgres"));
+      assert.ok(decodeURIComponent(s.linkedInSearchUrl).includes("InstaSupply"));
+    }
+  });
+
+  it("rejects Treg results from a third-party vendor mentioned in the job title", () => {
+    assert.equal(
+      tregPersonMatchesCompany(
+        {
+          full_name: "Alex Ives",
+          title: "Engineering Manager, Multigres Core",
+          company: "Supabase",
+          company_domain: "supabase.com",
+        },
+        "InstaSupply",
+        "instasupply.ca"
+      ),
+      false
+    );
+
+    assert.equal(
+      tregPersonMatchesCompany(
+        {
+          full_name: "Matt Allen",
+          title: "Talent Acquisition - Engineering (Core & Databases)",
+          headline: "Talent at Supabase",
+        },
+        "InstaSupply",
+        "instasupply.ca"
+      ),
+      false
+    );
+
+    assert.equal(
+      tregPersonMatchesCompany(
+        {
+          full_name: "Jordan Lee",
+          title: "Engineering Manager",
+          company_name: "InstaSupply Inc.",
+        },
+        "InstaSupply",
+        "instasupply.ca"
+      ),
+      true
+    );
+  });
+
+  it("rejects LinkedIn dork snippets belonging to a different company", () => {
+    const wrongCompany = parseLinkedInSnippet(
+      {
+        title: "Alex Ives - Engineering Manager, Multigres Core - Supabase | LinkedIn",
+        link: "https://www.linkedin.com/in/alexives",
+        snippet: "Engineering Manager at Supabase working on Postgres.",
+        sourceDomain: "linkedin.com",
+        isAtsDirect: false,
+        isLinkedInProfile: true,
+      },
+      "InstaSupply"
+    );
+    assert.equal(wrongCompany, null);
+
+    const rightCompany = parseLinkedInSnippet(
+      {
+        title: "Jordan Lee - Engineering Manager - InstaSupply | LinkedIn",
+        link: "https://www.linkedin.com/in/jordanlee",
+        snippet: "Engineering Manager at InstaSupply building backend systems.",
+        sourceDomain: "linkedin.com",
+        isAtsDirect: false,
+        isLinkedInProfile: true,
+      },
+      "InstaSupply"
+    );
+    assert.ok(rightCompany);
+    assert.equal(rightCompany.fullName, "Jordan Lee");
   });
 });
